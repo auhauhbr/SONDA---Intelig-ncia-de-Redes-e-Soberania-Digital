@@ -38,7 +38,7 @@ void CaptureConfiguration::validate() const {
     }
 }
 std::size_t CapturedPacket::cost() const {
-    return sizeof(*this) + bytes.capacity() + device.capacity() + 1;
+    return sizeof(*this) + bytes.capacity() + device.capacity() + 1 + metadataBytes;
 }
 void Statistics::update(const Totals& next) {
     if (next.elapsedUs < totals.elapsedUs || next.packets < totals.packets ||

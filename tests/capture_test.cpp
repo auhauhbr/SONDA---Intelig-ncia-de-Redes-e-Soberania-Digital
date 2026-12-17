@@ -3,6 +3,7 @@
 #include "capture/session.h"
 #include "capture/source.h"
 #include "capture/worker.h"
+#include "protocols/decoder.h"
 #include <QTemporaryDir>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -245,6 +246,26 @@ TEST_F(Session, StreamsOfflinePcapThroughWorker) {
     EXPECT_FALSE(session.start({"idle"}));
     EXPECT_TRUE(session.clear());
     EXPECT_EQ(session.snapshot().state, CaptureState::Idle);
+}
+TEST_F(Session, KeepsDecodingAfterMalformedRecordAndChargesMetadata) {
+    ASSERT_TRUE(session.start({"mixed"}));
+    ASSERT_TRUE(waitFor(CaptureState::Stopped));
+    const auto size = session.snapshot().stats.queuedBytes;
+    auto batch = session.take();
+    ASSERT_EQ(batch.size(), 2u);
+    EXPECT_EQ(size, batch[0].cost() + batch[1].cost());
+    ASSERT_TRUE(batch[0].decoded());
+    EXPECT_EQ(batch[0].decoded()->status, protocols::DecodeStatus::Malformed);
+    auto& packet = batch[1];
+    const auto* first = packet.decoded();
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->protocol, "DNS");
+    packet.interpret();
+    EXPECT_EQ(packet.decoded(), first);
+    PacketBuffer small(5, packet.cost() - 1);
+    EXPECT_FALSE(small.push(packet));
+    EXPECT_GT(packet.cost(), first->memory() + packet.bytes.size());
+    EXPECT_EQ(session.snapshot().stats.queuedBytes, 0u);
 }
 TEST_F(Session, StopsUnderLoadWithBoundedQueue) {
     ASSERT_TRUE(session.start({"traffic"}));

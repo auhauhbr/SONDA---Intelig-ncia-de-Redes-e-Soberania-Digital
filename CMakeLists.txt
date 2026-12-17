@@ -55,8 +55,11 @@ target_link_libraries(sonda_protocols PUBLIC sonda_core PRIVATE PkgConfig::PCAP)
 
 add_library(sonda_capture STATIC
     src/capture/discovery.cpp src/capture/interfaces.cpp src/capture/types.cpp
-    src/capture/source.cpp src/capture/protocol.cpp src/capture/worker.cpp src/capture/session.cpp)
+    src/capture/source.cpp src/capture/protocol.cpp src/capture/worker.cpp)
 target_link_libraries(sonda_capture PUBLIC sonda_core PkgConfig::PCAP Threads::Threads)
+
+add_library(sonda_session STATIC src/capture/session.cpp)
+target_link_libraries(sonda_session PUBLIC sonda_capture sonda_protocols)
 
 add_executable(sonda-capture src/helper/main.cpp src/helper/security.cpp)
 target_compile_definitions(sonda-capture PRIVATE
@@ -72,7 +75,7 @@ add_library(sonda_ui OBJECT
     src/ui/monitor.cpp src/ui/packet_model.cpp src/ui/main_window.cpp
     src/ui/theme.cpp resources/resources.qrc)
 set_target_properties(sonda_ui PROPERTIES AUTORCC ON)
-target_link_libraries(sonda_ui PUBLIC sonda_capture Qt6::Widgets PRIVATE Qt6::Svg)
+target_link_libraries(sonda_ui PUBLIC sonda_session Qt6::Widgets PRIVATE Qt6::Svg)
 
 file(RELATIVE_PATH HELPER_RELATIVE "${CMAKE_INSTALL_FULL_BINDIR}"
     "${CMAKE_INSTALL_FULL_LIBEXECDIR}/sonda/sonda-capture")
@@ -120,7 +123,7 @@ if(BUILD_TESTING)
     add_executable(sonda_capture_tests tests/capture_test.cpp tests/security_test.cpp)
     target_compile_definitions(sonda_capture_tests PRIVATE HELPER_PATH="$<TARGET_FILE:sonda-capture>")
     add_dependencies(sonda_capture_tests sonda-capture)
-    target_link_libraries(sonda_capture_tests PRIVATE sonda_capture Qt6::Core GTest::gtest_main)
+    target_link_libraries(sonda_capture_tests PRIVATE sonda_session Qt6::Core GTest::gtest_main)
     add_executable(sonda_window_tests tests/window_test.cpp tests/capture_ui_test.cpp)
     target_link_libraries(sonda_window_tests PRIVATE GTest::gtest sonda_ui)
     add_executable(sonda_benchmark benchmarks/capture.cpp)
@@ -139,7 +142,7 @@ if(BUILD_TESTING)
 
     option(SONDA_LIVE_TEST "Executar teste de captura autorizada em lo" OFF)
     add_executable(sonda_loopback EXCLUDE_FROM_ALL tests/loopback.cpp)
-    target_link_libraries(sonda_loopback PRIVATE sonda_capture)
+    target_link_libraries(sonda_loopback PRIVATE sonda_session)
     target_compile_definitions(sonda_loopback PRIVATE HELPER_PATH="$<TARGET_FILE:sonda-capture>"
         INSTALLED_HELPER="${CMAKE_INSTALL_FULL_LIBEXECDIR}/sonda/sonda-capture")
     add_dependencies(sonda_loopback sonda-capture)

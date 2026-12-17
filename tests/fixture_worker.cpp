@@ -1,5 +1,6 @@
 #include "capture/protocol.h"
 #include "capture/worker.h"
+#include "frames.h"
 #include <QTemporaryDir>
 #include <poll.h>
 #include <sys/socket.h>
@@ -60,8 +61,22 @@ int main() {
         return 1;
     }
     CapturedPacket packet;
-    packet.bytes.resize(64, 65);
-    packet.original = 80;
+    if (config.device == "mixed") {
+        Totals counts;
+        for (const auto& frame : {samples::v4(17, {0}), samples::dns(samples::response())}) {
+            packet.sequence = ++counts.packets;
+            packet.bytes = frame;
+            packet.original = static_cast<std::uint32_t>(frame.size());
+            counts.captured += packet.original;
+            counts.original += packet.original;
+            ipc::sendFrame(0, ipc::encode(packet));
+        }
+        ipc::sendFrame(0, ipc::encode(ipc::Report{counts, true}));
+        return 0;
+    }
+    const std::array frames{samples::v4(6, samples::tcp()), samples::v6(17, samples::udp()),
+                            samples::v4(1, {8, 0, 0, 0, 0, 1, 0, 1}),
+                            samples::dns(samples::query())};
     Totals totals;
     const auto start = std::chrono::steady_clock::now();
     auto last = start;
@@ -74,6 +89,9 @@ int main() {
         if (!done && traffic) {
             for (int i = 0; i < 64; ++i) {
                 packet.sequence = ++totals.packets;
+                packet.bytes = frames[packet.sequence % frames.size()];
+                packet.original = static_cast<std::uint32_t>(packet.bytes.size());
+                packet.bytes.resize(std::min<std::size_t>(packet.original, config.snap));
                 packet.timestampUs =
                     1700000000000000LL + static_cast<std::int64_t>(packet.sequence);
                 totals.original += packet.original;

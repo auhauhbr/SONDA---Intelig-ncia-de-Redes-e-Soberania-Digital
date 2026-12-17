@@ -1,5 +1,6 @@
 #include "capture/session.h"
 #include "capture/protocol.h"
+#include "protocols/decoder.h"
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
@@ -110,6 +111,14 @@ bool fits(std::uint64_t bytes, std::uint64_t count, std::uint32_t limit) {
 }
 } // namespace
 
+void CapturedPacket::interpret() {
+    if (interpretation)
+        return;
+    interpretation =
+        std::make_shared<const protocols::DecodedPacket>(protocols::decode(link, bytes, original));
+    metadataBytes = interpretation->memory() + 2 * sizeof(void*);
+}
+
 CaptureSession::CaptureSession(std::string helperPath) : helper(std::move(helperPath)) {}
 CaptureSession::~CaptureSession() {
     stop();
@@ -211,6 +220,7 @@ void CaptureSession::readSession(const std::stop_token& token, CaptureConfigurat
                 ++delivered;
                 packet->device = config.device;
                 packet->link = link;
+                packet->interpret();
                 std::lock_guard lock(mutex);
                 packet->session = current.id;
                 check(observed.original <=

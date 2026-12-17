@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -9,6 +10,9 @@
 #include <vector>
 
 namespace sonda {
+namespace protocols {
+struct DecodedPacket;
+}
 using Bytes = std::vector<std::uint8_t>;
 using View = std::span<const std::uint8_t>;
 constexpr std::size_t MiB = 1024 * 1024;
@@ -41,9 +45,17 @@ struct CapturedPacket {
     int link = -1;
     Bytes bytes;
     std::size_t cost() const;
+    void interpret();
+    const protocols::DecodedPacket* decoded() const {
+        return interpretation.get();
+    }
     bool truncated() const {
         return bytes.size() < original;
     }
+
+private:
+    std::shared_ptr<const protocols::DecodedPacket> interpretation;
+    std::size_t metadataBytes = 0;
 };
 
 struct Totals {
