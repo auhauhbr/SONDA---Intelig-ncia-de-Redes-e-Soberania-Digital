@@ -34,6 +34,9 @@ endif()
 add_library(sonda_core INTERFACE)
 target_include_directories(sonda_core INTERFACE src)
 
+add_library(sonda_sovereignty INTERFACE)
+target_include_directories(sonda_sovereignty INTERFACE src)
+
 add_library(sonda_storage src/storage/settings_store.cpp)
 target_link_libraries(sonda_storage PUBLIC sonda_core PRIVATE SQLite3::SQLite3)
 
@@ -41,7 +44,8 @@ add_library(sonda_capture src/capture/discovery.cpp)
 target_link_libraries(sonda_capture PUBLIC sonda_core PRIVATE PkgConfig::PCAP)
 
 if(BUILD_TESTING)
-    add_executable(sonda_tests tests/discovery_test.cpp tests/storage_test.cpp)
+    add_executable(sonda_tests tests/discovery_test.cpp tests/storage_test.cpp tests/resource_profile_test.cpp)
+    target_link_libraries(sonda_tests PRIVATE sonda_sovereignty)
     target_link_libraries(sonda_tests PRIVATE GTest::gtest_main sonda_capture PkgConfig::PCAP)
     target_link_libraries(sonda_tests PRIVATE sonda_storage SQLite3::SQLite3 Qt6::Core)
     gtest_discover_tests(sonda_tests)
