@@ -103,9 +103,9 @@ install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/sonda)
 
 if(BUILD_TESTING)
     add_executable(sonda_tests
-        tests/discovery_test.cpp tests/storage_test.cpp tests/resource_profile_test.cpp)
+        tests/startup_test.cpp tests/discovery_test.cpp tests/storage_test.cpp tests/resource_profile_test.cpp)
     target_link_libraries(sonda_tests PRIVATE GTest::gtest_main sonda_capture sonda_sovereignty
-        sonda_storage SQLite3::SQLite3 Qt6::Core)
+        sonda_storage SQLite3::SQLite3 Qt6::Core PkgConfig::CAP)
     gtest_discover_tests(sonda_tests)
 
     add_executable(sonda_fixture tests/fixture_worker.cpp)

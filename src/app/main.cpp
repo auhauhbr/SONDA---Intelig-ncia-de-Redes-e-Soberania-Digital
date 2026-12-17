@@ -1,5 +1,5 @@
+#include "app/privileges.h"
 #include "capture/discovery.h"
-#include "core/privileges.h"
 #include "storage/settings_store.h"
 #include "ui/main_window.h"
 
@@ -18,7 +18,7 @@ QString helperPath() {
 } // namespace
 
 int main(int argc, char* argv[]) {
-    if (!sonda::regularIdentity() || !sonda::noCapabilities()) {
+    if (!sonda::prepareDesktop()) {
         std::cerr << "Execute o Sonda como usuário comum, sem privilégios adicionais.\n";
         return 1;
     }
