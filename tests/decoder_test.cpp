@@ -174,4 +174,83 @@ TEST(Control, ValidatesNeighborOptions) {
     EXPECT_EQ(value(parse(a), "Alvo"), "::1");
     EXPECT_EQ(parse(v6(58, join(nd, {1, 0}))).status, Malformed);
 }
+TEST(Dns, ReadsQuestionsAndCompressedResponses) {
+    prefixes(dns(query()));
+    prefixes(dns(response()));
+    auto p = parse(dns(response()));
+    EXPECT_EQ(p.protocol, "DNS");
+    EXPECT_EQ(value(p, "Pergunta"), "www.test");
+    EXPECT_EQ(value(p, "Resposta"), "www.test");
+    EXPECT_EQ(value(p, "A"), "192.0.2.33");
+    EXPECT_EQ(value(p, "TTL"), "300");
+    EXPECT_EQ(value(p, "Transação"), "0xABCD");
+    EXPECT_EQ(value(p, "Classe"), "IN");
+    auto trunc = dns(query());
+    EXPECT_EQ(decode(1, BytesView(trunc).first(trunc.size() - 1),
+                     static_cast<std::uint32_t>(trunc.size()))
+                  .protocol,
+              "UDP");
+}
+TEST(Dns, ValidatesResourceData) {
+    Data ip6(16);
+    ip6.back() = 1;
+    EXPECT_EQ(value(parse(dns(response(28, ip6))), "AAAA"), "::1");
+    for (auto [type, name] : {std::pair{2U, "NS"}, {5U, "CNAME"}, {12U, "PTR"}}) {
+        auto f = dns(response(type, {1, 'a', 0xc0, 16}));
+        prefixes(f);
+        EXPECT_EQ(value(parse(f), name), "a.test");
+    }
+    EXPECT_EQ(value(parse(dns(response(15, {0, 10, 0xc0, 12}))), "MX"), "www.test");
+    EXPECT_EQ(value(parse(dns(response(16, {3, 'a', 0, 'c'}))), "TXT"), "a\\000c");
+    EXPECT_EQ(parse(dns(response(16, {4, 'a'}))).status, Malformed);
+    EXPECT_EQ(parse(dns(response(1, {1}))).status, Malformed);
+    EXPECT_EQ(parse(dns(response(2, {0xc0, 12, 1}))).status, Malformed);
+    EXPECT_EQ(parse(dns(response(99, {}))).status, Partial);
+}
+TEST(Dns, RejectsLoopsForwardAndNonLabelTargets) {
+    for (auto target : {0, 13, 26, 28, 255}) {
+        auto r = response();
+        r[27] = static_cast<std::uint8_t>(target);
+        EXPECT_EQ(parse(dns(r)).status, Malformed) << target;
+    }
+    auto q = query();
+    q[12] = 0xc0;
+    q[13] = 12;
+    EXPECT_EQ(parse(dns(q)).status, Malformed);
+    q[12] = 64;
+    EXPECT_EQ(parse(dns(q)).status, Malformed);
+    q[5] = 65;
+    EXPECT_EQ(parse(dns(q)).status, Partial);
+    q = query();
+    q.resize(12);
+    for (int i = 0; i < 4; ++i) {
+        q.push_back(63);
+        q.insert(q.end(), 63, 'x');
+    }
+    EXPECT_EQ(parse(dns(join(q, {0, 0, 1, 0, 1}))).status, Malformed);
+}
+TEST(Dns, LimitsPointerChainAndFieldStorage) {
+    auto q = query();
+    q[5] = 19;
+    std::uint8_t prev = 12;
+    for (int i = 0; i < 18; ++i) {
+        auto pos = static_cast<std::uint8_t>(q.size());
+        q = join(q, {0xc0, prev, 0, 1, 0, 1});
+        prev = pos;
+    }
+    EXPECT_EQ(parse(dns(q)).status, Partial);
+    auto p = parse(dns(response(16, Data(40000))));
+    EXPECT_EQ(p.status, Partial);
+    EXPECT_LE(p.memory(), 128U * 1024);
+}
+TEST(Dns, HandlesCompleteTcpMessagesWithoutReassembly) {
+    auto h = tcp();
+    h[2] = 0;
+    h[3] = 53;
+    auto f = v4(6, join(h, join({0, 26}, query())));
+    prefixes(f);
+    EXPECT_EQ(parse(f).protocol, "DNS");
+    EXPECT_EQ(parse(v4(6, join(h, {0, 50, 1}))).status, Partial);
+    EXPECT_EQ(parse(v4(6, h)).protocol, "TCP");
+}
 } // namespace
