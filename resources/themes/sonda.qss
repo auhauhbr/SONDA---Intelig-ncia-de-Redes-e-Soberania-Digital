@@ -51,7 +51,7 @@ QTableWidget {
     border-radius: 3px;
     gridline-color: @line;
 }
-QTableWidget::item { border: none; padding: 5px 10px; }
+QTableWidget::item { border: none; padding: 2px 10px; }
 QTableWidget::item:selected { background: @selected; color: @accent; }
 QHeaderView::section {
     background: @control;
@@ -59,7 +59,7 @@ QHeaderView::section {
     text-align: left;
     border: none;
     border-bottom: 1px solid @line;
-    padding: 10px;
+    padding: 7px 10px;
     font-size: 13px;
     font-weight: 600;
 }

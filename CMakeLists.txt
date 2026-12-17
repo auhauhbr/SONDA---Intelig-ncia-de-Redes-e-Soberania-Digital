@@ -40,7 +40,7 @@ target_include_directories(sonda_sovereignty INTERFACE src)
 add_library(sonda_storage src/storage/settings_store.cpp)
 target_link_libraries(sonda_storage PUBLIC sonda_core PRIVATE SQLite3::SQLite3)
 
-add_library(sonda_ui OBJECT src/ui/theme.cpp resources/resources.qrc)
+add_library(sonda_ui OBJECT src/ui/main_window.cpp src/ui/theme.cpp resources/resources.qrc)
 set_target_properties(sonda_ui PROPERTIES AUTORCC ON)
 target_link_libraries(sonda_ui PUBLIC sonda_core Qt6::Widgets PRIVATE Qt6::Svg)
 
@@ -54,3 +54,12 @@ if(BUILD_TESTING)
     target_link_libraries(sonda_tests PRIVATE sonda_storage SQLite3::SQLite3 Qt6::Core)
     gtest_discover_tests(sonda_tests)
 endif()
+
+add_executable(sonda src/app/main.cpp)
+target_link_libraries(sonda PRIVATE sonda_capture sonda_storage sonda_ui)
+target_compile_definitions(sonda PRIVATE SONDA_VERSION="${PROJECT_VERSION}")
+
+install(TARGETS sonda RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES resources/sonda.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES resources/icons/sonda.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/sonda)

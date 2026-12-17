@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Sonda
+Comment=Inspecione interfaces de rede locais
+Exec=sonda
+Icon=sonda
+Terminal=false
+Categories=Network;Monitor;
