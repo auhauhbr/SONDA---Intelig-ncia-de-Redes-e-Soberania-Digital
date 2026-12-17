@@ -40,6 +40,10 @@ target_include_directories(sonda_sovereignty INTERFACE src)
 add_library(sonda_storage src/storage/settings_store.cpp)
 target_link_libraries(sonda_storage PUBLIC sonda_core PRIVATE SQLite3::SQLite3)
 
+add_library(sonda_ui OBJECT src/ui/theme.cpp resources/resources.qrc)
+set_target_properties(sonda_ui PROPERTIES AUTORCC ON)
+target_link_libraries(sonda_ui PUBLIC sonda_core Qt6::Widgets PRIVATE Qt6::Svg)
+
 add_library(sonda_capture src/capture/discovery.cpp)
 target_link_libraries(sonda_capture PUBLIC sonda_core PRIVATE PkgConfig::PCAP)
 
