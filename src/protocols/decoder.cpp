@@ -121,7 +121,7 @@ void Parser::linkLayer(int link, Region r) {
         }
         number(r, "Tipo de pacote", v2 ? 10 : 0, v2 ? 1 : 2);
         number(r, "Tipo de hardware", v2 ? 8 : 2, 2);
-        auto length = v2 ? r.u8(11) : r.u16(4);
+        const std::size_t length = v2 ? r.u8(11) : r.u16(4);
         number(r, "Comprimento de endereço", v2 ? 11 : 4, v2 ? 1 : 2);
         if (length > 0 && length <= 8) {
             auto address = hardware(r.get(v2 ? 12 : 6, length));

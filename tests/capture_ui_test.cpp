@@ -1,3 +1,5 @@
+#include "frames.h"
+#include "protocols/decoder.h"
 #include "ui/main_window.h"
 #include "ui/packet_model.h"
 #include <QApplication>
@@ -10,7 +12,9 @@
 #include <QTableView>
 #include <QTemporaryFile>
 #include <QThread>
+#include <QTreeWidget>
 #include <gtest/gtest.h>
+#include <memory>
 
 namespace {
 using namespace sonda;
@@ -181,5 +185,64 @@ TEST(DesktopPermissions, ExplainsExecutionDenialAndAllowsRetry) {
             return;
         }
     FAIL() << "Missing permission diagnostic";
+}
+TEST(PacketInspector, HighlightsCorrespondingHexAndAsciiAndClearsSelection) {
+    PacketModel model;
+    std::unique_ptr<QWidget> page(packetPage(&model));
+    page->resize(910, 560);
+    page->show();
+    QApplication::processEvents();
+    auto* view = page->findChild<QTableView*>("packetTable");
+    auto* tree = page->findChild<QTreeWidget*>("protocolTree");
+    auto* dump = page->findChild<QPlainTextEdit*>("hexDump");
+    CapturedPacket p;
+    p.link = 1;
+    p.bytes = samples::dns(samples::response());
+    p.original = static_cast<std::uint32_t>(p.bytes.size());
+    p.interpret();
+    model.append({p}, {"lo"});
+    EXPECT_EQ(model.columnCount(), 7);
+    EXPECT_EQ(model.index(0, 2).data().toString(), "10.0.1.2");
+    EXPECT_EQ(model.index(0, 3).data().toString(), "192.0.2.3");
+    EXPECT_EQ(model.index(0, 4).data().toString(), "DNS");
+    EXPECT_TRUE(model.index(0, 6).data().toString().contains("www.test"));
+    view->selectRow(0);
+    QApplication::processEvents();
+    ASSERT_EQ(tree->topLevelItemCount(), 4);
+    auto* group = tree->topLevelItem(3);
+    EXPECT_EQ(group->text(0), "DNS");
+    tree->setCurrentItem(group->child(0));
+    auto marked = dump->extraSelections();
+    ASSERT_EQ(marked.size(), 2);
+    EXPECT_EQ(marked.at(0).cursor.selectedText(), "AB CD");
+    EXPECT_EQ(marked.at(1).cursor.selectedText(), "..");
+    tree->setCurrentItem(group->child(group->childCount() - 1));
+    ASSERT_EQ(dump->extraSelections().size(), 2);
+    EXPECT_EQ(dump->extraSelections().first().cursor.selectedText(), "C0 00 02 21");
+    CaptureConfiguration c{"lo"};
+    c.memory = p.cost() - 1;
+    model.append({p}, c);
+    EXPECT_EQ(model.rowCount(), 0);
+    EXPECT_EQ(model.memory(), 0u);
+    EXPECT_TRUE(dump->extraSelections().isEmpty());
+    EXPECT_TRUE(dump->toPlainText().isEmpty());
+    EXPECT_EQ(tree->topLevelItemCount(), 0);
+}
+TEST(PacketInspector, ShowsMalformedRecordWithoutLosingValidRows) {
+    PacketModel model;
+    CapturedPacket bad;
+    bad.link = 1;
+    bad.bytes = samples::v4(6, {0});
+    bad.original = static_cast<std::uint32_t>(bad.bytes.size());
+    bad.interpret();
+    CapturedPacket good;
+    good.link = 1;
+    good.bytes = samples::arp();
+    good.original = static_cast<std::uint32_t>(good.bytes.size());
+    good.interpret();
+    model.append({bad, good}, {"lo"});
+    EXPECT_TRUE(model.index(0, 6).data().toString().contains("Malformado"));
+    EXPECT_EQ(model.index(1, 4).data().toString(), "ARP");
+    EXPECT_EQ(model.memory(), bad.cost() + good.cost());
 }
 } // namespace

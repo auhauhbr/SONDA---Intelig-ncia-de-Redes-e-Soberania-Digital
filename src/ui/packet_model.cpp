@@ -322,7 +322,7 @@ QWidget* packetPage(PacketModel* model) {
         if (menu.exec(view->viewport()->mapToGlobal(pos)) == copy)
             QApplication::clipboard()->setText(text);
     });
-    const int widths[] = {62, 151, 140, 140, 98, 122, 270};
+    const int widths[] = {92, 150, 130, 130, 94, 116, 185};
     for (int i = 0; i < 7; ++i)
         view->setColumnWidth(i, widths[i]);
     view->horizontalHeader()->setStretchLastSection(true);
