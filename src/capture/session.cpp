@@ -27,6 +27,19 @@ struct Descriptor {
     Descriptor& operator=(const Descriptor&) = delete;
 };
 
+// AF_UNIX charges queued records to the sending endpoint. Allow room for
+// eight 64-packet bursts at the default snaplen, including kernel overhead.
+// Linux doubles the requested value and may clamp it to the system limit.
+void reserveBurstSpace(int fd) {
+    constexpr int requested = 1152 * 1024;
+    int current = 0;
+    socklen_t length = sizeof(current);
+    if (getsockopt(fd, SOL_SOCKET, SO_SNDBUF, &current, &length) == 0 && current < 2 * requested) {
+        // An optional increase only. A rejected request leaves the default in effect.
+        (void)setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &requested, sizeof(requested));
+    }
+}
+
 class Child {
 public:
     explicit Child(const std::string& path) {
@@ -37,6 +50,7 @@ public:
         channel.fd = pair[0];
         Descriptor peer;
         peer.fd = pair[1];
+        reserveBurstSpace(peer.fd);
         posix_spawn_file_actions_t actions;
         if (posix_spawn_file_actions_init(&actions))
             throw std::runtime_error("Falha ao preparar o auxiliar.");
