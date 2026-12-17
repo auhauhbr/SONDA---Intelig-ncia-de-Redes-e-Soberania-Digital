@@ -55,7 +55,7 @@ class ActivityPlot final : public QWidget {
 public:
     explicit ActivityPlot(bool small) : compact(small) {
         setAccessibleName("Atividade em bytes capturados por segundo nos últimos 30 segundos");
-        setMinimumHeight(small ? 62 : 120);
+        setMinimumHeight(small ? 104 : 158);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
     void sample(const Snapshot& s) {
@@ -82,7 +82,7 @@ protected:
         QColor grid = muted;
         grid.setAlpha(36);
         const auto accent = palette().color(QPalette::HighlightedText);
-        const QRectF area(1, 23, width() - 3, height() - 27);
+        const QRectF area(1, 28, width() - 3, height() - 50);
         painter.setPen(grid);
         for (int i = 0; i <= 3; ++i) {
             const auto y = area.top() + area.height() * i / 3;
@@ -100,6 +100,14 @@ protected:
         const auto peak =
             std::ranges::max_element(points, {}, [](QPointF point) { return point.y(); })->y();
         painter.drawText(rect(), Qt::AlignRight | Qt::AlignTop, "Pico   " + amount(peak) + "/s");
+        if (width() > 320) {
+            for (int i = 0; i <= 3; ++i) {
+                QRectF label(0, area.bottom() + 4, 60, 18);
+                label.moveLeft(area.left() + i * (area.width() - 60) / 3);
+                painter.drawText(label, Qt::AlignCenter,
+                                 i == 3 ? "agora" : QString("−%1 s").arg(30 - i * 10));
+            }
+        }
         QPolygonF line;
         for (auto point : points) {
             line << QPointF(area.right() - (points.back().x() - point.x()) * area.width() / 30,
@@ -126,10 +134,10 @@ Monitor::Monitor(bool compact) {
     grid->setVerticalSpacing(5);
     const QStringList labels{"Pacotes", "Capturado", "Pacotes/s", "Transferência", "Duração"};
     for (int i = 0; i < 5; ++i) {
-        auto* value = field("—", "metric");
+        auto* value = field("—", i < 2 ? "primaryMetric" : "metric");
         value->setAccessibleName(labels.at(i));
         values.at(static_cast<std::size_t>(i)) = value;
-        grid->addWidget(field(labels.at(i)), 0, i);
+        grid->addWidget(field(labels.at(i), "metricLabel"), 0, i);
         grid->addWidget(value, 1, i);
         grid->setColumnStretch(i, 1);
     }

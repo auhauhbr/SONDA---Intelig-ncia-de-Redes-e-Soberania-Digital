@@ -8,6 +8,7 @@
 #include <QPainter>
 #include <QScreen>
 #include <QScrollArea>
+#include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTimer>
 
@@ -476,7 +477,15 @@ void MainWindow::updateCapture() {
     startButton->setEnabled(!services.helperPath.empty() && !busy && selected && supported &&
                             !held);
     stopButton->setEnabled(state == CaptureState::Starting || state == CaptureState::Running);
-    stateLabel->setText("●  " + stateText(state));
+    const auto mode = state == CaptureState::Running ? "running"
+                      : state == CaptureState::Error ? "error"
+                                                     : "idle";
+    if (stateLabel->property("mode").toString() != mode) {
+        stateLabel->setProperty("mode", mode);
+        stateLabel->style()->unpolish(stateLabel);
+        stateLabel->style()->polish(stateLabel);
+    }
+    stateLabel->setText((state == CaptureState::Error ? "⚠  " : "●  ") + stateText(state));
     QStringList notices;
     if (!snapshot.error.empty())
         notices << QString::fromStdString(snapshot.error);

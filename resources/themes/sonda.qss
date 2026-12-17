@@ -73,7 +73,11 @@ QPlainTextEdit { background: @panel; border: 1px solid @line; padding: 10px; }
 QTableView:focus, QPlainTextEdit:focus { border-color: @accent; }
 QPushButton#start:enabled { background: @selected; color: @accent; border-color: @accent; }
 QPushButton#start:focus { border: 2px solid @accent; padding: 6px 11px; }
-QLabel#metric { font-size: 16px; font-weight: 600; }
+QLabel#metricLabel { color: @muted; font-size: 12px; font-weight: 500; }
+QLabel#primaryMetric { font-size: 21px; font-weight: 700; }
+QLabel#metric { font-size: 17px; font-weight: 600; }
+QLabel#status[mode="running"] { color: @accent; font-weight: 700; }
+QLabel#status[mode="error"] { color: @warning; font-weight: 700; }
 QSplitter::handle { background: @line; height: 3px; }
 QScrollArea { border: none; }
 QTreeView { background: @panel; alternate-background-color: @alternate; border: 1px solid @line; }
