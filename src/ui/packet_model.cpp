@@ -183,6 +183,7 @@ void allowRowCopy(QTableView* view) {
 namespace {
 class HexView final : public QPlainTextEdit {
 public:
+    QPersistentModelIndex displayed;
     HexView() {
         setObjectName("hexDump");
         setAccessibleName("Offset, hexadecimal e ASCII");
@@ -348,9 +349,13 @@ QWidget* packetPage(PacketModel* model) {
     split->addWidget(lower);
     split->setSizes({310, 300});
     const auto inspect = [model, view, info, hex, tree] {
+        const auto rows = view->selectionModel()->selectedRows();
+        // Evicting earlier rows may signal a selection change for the same packet.
+        if (!rows.isEmpty() && hex->displayed == rows.first())
+            return;
+        hex->displayed = rows.value(0);
         tree->clear();
         hex->mark(0, 0);
-        const auto rows = view->selectionModel()->selectedRows();
         if (rows.isEmpty()) {
             info->setText("Selecione um pacote para inspecionar os campos e os bytes capturados.");
             hex->clear();

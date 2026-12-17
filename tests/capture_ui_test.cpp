@@ -200,13 +200,13 @@ TEST(PacketInspector, HighlightsCorrespondingHexAndAsciiAndClearsSelection) {
     p.bytes = samples::dns(samples::response());
     p.original = static_cast<std::uint32_t>(p.bytes.size());
     p.interpret();
-    model.append({p}, {"lo"});
+    model.append({p, p}, {"lo"});
     EXPECT_EQ(model.columnCount(), 7);
     EXPECT_EQ(model.index(0, 2).data().toString(), "10.0.1.2");
     EXPECT_EQ(model.index(0, 3).data().toString(), "192.0.2.3");
     EXPECT_EQ(model.index(0, 4).data().toString(), "DNS");
     EXPECT_TRUE(model.index(0, 6).data().toString().contains("www.test"));
-    view->selectRow(0);
+    view->selectRow(1);
     QApplication::processEvents();
     ASSERT_EQ(tree->topLevelItemCount(), 4);
     auto* group = tree->topLevelItem(3);
@@ -220,6 +220,12 @@ TEST(PacketInspector, HighlightsCorrespondingHexAndAsciiAndClearsSelection) {
     ASSERT_EQ(dump->extraSelections().size(), 2);
     EXPECT_EQ(dump->extraSelections().first().cursor.selectedText(), "C0 00 02 21");
     CaptureConfiguration c{"lo"};
+    c.records = 2;
+    model.append({p}, c);
+    QApplication::processEvents();
+    ASSERT_EQ(dump->extraSelections().size(), 2);
+    ASSERT_TRUE(tree->currentItem());
+    EXPECT_EQ(tree->currentItem()->text(0), "A");
     c.memory = p.cost() - 1;
     model.append({p}, c);
     EXPECT_EQ(model.rowCount(), 0);
