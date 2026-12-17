@@ -50,6 +50,9 @@ target_include_directories(sonda_sovereignty INTERFACE src)
 add_library(sonda_storage STATIC src/storage/settings_store.cpp)
 target_link_libraries(sonda_storage PUBLIC sonda_core PRIVATE SQLite3::SQLite3)
 
+add_library(sonda_protocols STATIC src/protocols/decoder.cpp)
+target_link_libraries(sonda_protocols PUBLIC sonda_core PRIVATE PkgConfig::PCAP)
+
 add_library(sonda_capture STATIC
     src/capture/discovery.cpp src/capture/interfaces.cpp src/capture/types.cpp
     src/capture/source.cpp src/capture/protocol.cpp src/capture/worker.cpp src/capture/session.cpp)
