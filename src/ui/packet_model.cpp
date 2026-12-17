@@ -1,13 +1,16 @@
 #include "ui/packet_model.h"
+#include "protocols/decoder.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QDateTime>
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStyledItemDelegate>
 #include <QTableView>
 #include <QVBoxLayout>
 
@@ -16,26 +19,55 @@ int PacketModel::rowCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : static_cast<int>(entries.size());
 }
 int PacketModel::columnCount(const QModelIndex& parent) const {
-    return parent.isValid() ? 0 : 6;
+    return parent.isValid() ? 0 : 7;
 }
 const CapturedPacket& PacketModel::at(int row) const {
     return entries.at(static_cast<std::size_t>(row));
 }
+namespace {
+QString textOf(std::string_view text) {
+    return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+}
+class ProtocolDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
+        QStyledItemDelegate::initStyleOption(option, index);
+        const bool dark = option->palette.color(QPalette::Text).lightness() > 128;
+        const auto& name = option->text;
+        QColor color;
+        if (name == "DNS")
+            color = dark ? "#d0b6ff" : "#64449c";
+        else if (name == "TCP")
+            color = dark ? "#91ccf6" : "#145f93";
+        else if (name == "UDP")
+            color = dark ? "#74d9bb" : "#00694e";
+        else if (name == "ARP" || name.startsWith("ICMP"))
+            color = dark ? "#efc686" : "#844b0e";
+        if (color.isValid())
+            option->palette.setColor(QPalette::Text, color);
+        option->font.setWeight(QFont::DemiBold);
+    }
+};
+} // namespace
 QVariant PacketModel::headerData(int section, Qt::Orientation orientation, int role) const {
-    static const QStringList titles{"Nº",     "Horário local", "Interface",
-                                    "Enlace", "Original (B)",  "Capturado (B)"};
-    if (orientation == Qt::Horizontal && role == Qt::DisplayRole)
-        return titles.value(section);
+    static const QStringList titles{"Nº",        "Horário",     "Origem",     "Destino",
+                                    "Protocolo", "Comprimento", "Informações"};
+    if (orientation == Qt::Horizontal) {
+        if (role == Qt::DisplayRole)
+            return titles.value(section);
+        if (role == Qt::ToolTipRole && section == 5)
+            return "Bytes capturados. O inspetor mostra também o comprimento original.";
+    }
     return {};
 }
 QVariant PacketModel::data(const QModelIndex& index, int role) const {
-    if (!index.isValid() || index.row() >= rowCount())
+    if (!index.isValid() || index.row() >= rowCount() ||
+        (role != Qt::DisplayRole && role != Qt::ToolTipRole))
         return {};
     const auto& p = at(index.row());
-    if (role == Qt::ToolTipRole && p.truncated())
-        return "Registro truncado. Apenas os bytes capturados estão disponíveis.";
-    if (role != Qt::DisplayRole && role != Qt::ToolTipRole)
-        return {};
+    const auto* d = p.decoded();
+    const bool tip = role == Qt::ToolTipRole;
     switch (index.column()) {
     case 0:
         return QString::number(p.sequence);
@@ -43,13 +75,30 @@ QVariant PacketModel::data(const QModelIndex& index, int role) const {
         return QDateTime::fromSecsSinceEpoch(p.timestampUs / 1000000).toString("HH:mm:ss.") +
                QString::number(p.timestampUs % 1000000).rightJustified(6, '0');
     case 2:
-        return QString::fromStdString(p.device);
-    case 3:
-        return QString::fromStdString(linkName(p.link));
+    case 3: {
+        if (!d)
+            return "—";
+        const auto& address = index.column() == 2 ? d->traffic.source : d->traffic.destination;
+        return address ? textOf(address->text) : QString("—");
+    }
     case 4:
-        return QString::number(p.original);
+        return d && !d->protocol.empty() ? textOf(d->protocol) : QString("—");
     case 5:
+        if (tip)
+            return QString("%1 de %2 bytes").arg(p.bytes.size()).arg(p.original);
         return QString::number(p.bytes.size());
+    case 6: {
+        QStringList parts;
+        if (d) {
+            if (d->status != protocols::DecodeStatus::Decoded)
+                parts << textOf(protocols::statusText(d->status));
+            if (!d->info.empty())
+                parts << textOf(d->info);
+            if (!d->reason.empty() && (tip || d->info.empty()))
+                parts << textOf(d->reason);
+        }
+        return parts.empty() ? QString("—") : parts.join(" · ");
+    }
     default:
         return {};
     }
@@ -149,8 +198,22 @@ QWidget* packetPage(PacketModel* model) {
     view->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     view->setAlternatingRowColors(true);
     view->setShowGrid(false);
-    const int widths[] = {85, 178, 164, 125, 120, 146};
-    for (int i = 0; i < 6; ++i)
+    view->setItemDelegateForColumn(4, new ProtocolDelegate(view));
+    view->setWordWrap(false);
+    view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    view->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(view, &QWidget::customContextMenuRequested, view, [view](QPoint pos) {
+        auto index = view->indexAt(pos);
+        if (!index.isValid())
+            return;
+        const auto text = index.data().toString();
+        QMenu menu(view);
+        auto* copy = menu.addAction("Copiar valor");
+        if (menu.exec(view->viewport()->mapToGlobal(pos)) == copy)
+            QApplication::clipboard()->setText(text);
+    });
+    const int widths[] = {62, 151, 140, 140, 98, 122, 270};
+    for (int i = 0; i < 7; ++i)
         view->setColumnWidth(i, widths[i]);
     view->horizontalHeader()->setStretchLastSection(true);
     allowRowCopy(view);
