@@ -99,6 +99,33 @@ void Parser::options(Region r, bool tcp) {
                 require(size == 4, "Router Alert inválido");
                 value = "Router Alert " + to_string(r.u16(2));
             }
+        } else {
+            switch (kind) {
+            case 2:
+                require(size == 4, "MSS inválido");
+                value = "MSS " + to_string(r.u16(2));
+                break;
+            case 3:
+                require(size == 3, "Escala de janela inválida");
+                value = "Escala de janela " + to_string(r.u8(2));
+                break;
+            case 4:
+                require(size == 2, "SACK permitido inválido");
+                value = "SACK permitido";
+                break;
+            case 5:
+                require(size >= 10 && (size - 2) % 8 == 0, "Blocos SACK inválidos");
+                value = "SACK";
+                for (std::size_t pos = 2; pos < size; pos += 8)
+                    value += " " + to_string(r.u32(pos)) + "–" + to_string(r.u32(pos + 4));
+                break;
+            case 8:
+                require(size == 10, "Timestamp TCP inválido");
+                value = "TSval " + to_string(r.u32(2)) + " · TSecr " + to_string(r.u32(6));
+                break;
+            default:
+                break;
+            }
         }
         field(r, "Opção", std::move(value), 0, size);
         r = r.tail(size);
@@ -141,9 +168,5 @@ void Parser::ipv4(Region r) {
     if (more || offset)
         throw Issue{Partial, "Fragmento IPv4 sem remontagem"};
     transport(r.tail(ihl), r.u8(9), false);
-}
-void Parser::transport(Region, std::uint8_t protocol, bool) {
-    result.info = "Protocolo IP " + to_string(protocol);
-    throw Issue{Unsupported, "Protocolo IP não suportado"};
 }
 } // namespace sonda::protocols::detail
