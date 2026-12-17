@@ -66,7 +66,7 @@ target_link_options(sonda-capture PRIVATE -pie -Wl,--gc-sections,-z,relro,-z,now
 target_link_libraries(sonda-capture PRIVATE sonda_capture PkgConfig::CAP)
 
 add_library(sonda_ui OBJECT
-    src/ui/main_window.cpp
+    src/ui/monitor.cpp src/ui/packet_model.cpp src/ui/main_window.cpp
     src/ui/theme.cpp resources/resources.qrc)
 set_target_properties(sonda_ui PROPERTIES AUTORCC ON)
 target_link_libraries(sonda_ui PUBLIC sonda_capture Qt6::Widgets PRIVATE Qt6::Svg)
