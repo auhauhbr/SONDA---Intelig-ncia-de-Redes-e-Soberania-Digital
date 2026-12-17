@@ -20,9 +20,12 @@ PacketSource replay(const CaptureConfiguration& config) {
         pcap_dump_open(dead.get(), path.c_str()), pcap_dump_close);
     if (!file)
         throw std::runtime_error("pcap_dump_open");
-    const Bytes bytes{0, 1, 2, 3, 0x41, 0x42, 0xff};
-    for (int i = 0; i < 3; ++i) {
-        pcap_pkthdr header{{123, i}, 7, 60};
+    const bool tiny = config.device == "replay";
+    const auto bytes = tiny ? Bytes{0, 1, 2, 3, 0x41, 0x42, 0xff}
+                            : samples::v4(17, samples::udp(Bytes(1458, 0x42)));
+    const int count = tiny ? 3 : config.device == "burst" ? 512 : 8192;
+    for (int i = 0; i < count; ++i) {
+        pcap_pkthdr header{{123, i}, static_cast<std::uint32_t>(bytes.size()), tiny ? 60U : 1500U};
         pcap_dump(reinterpret_cast<u_char*>(file.get()), &header, bytes.data());
     }
     file.reset();
@@ -36,7 +39,7 @@ int main() {
         return 1;
     const auto config =
         std::get<CaptureConfiguration>(ipc::decode({buffer, static_cast<std::size_t>(length)}));
-    if (config.device == "replay")
+    if (config.device == "replay" || config.device == "burst" || config.device == "flood")
         return runWorker(0, replay);
     ipc::receive(0);
     if (config.device == "denied") {

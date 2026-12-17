@@ -267,6 +267,38 @@ TEST_F(Session, KeepsDecodingAfterMalformedRecordAndChargesMetadata) {
     EXPECT_GT(packet.cost(), first->memory() + packet.bytes.size());
     EXPECT_EQ(session.snapshot().stats.queuedBytes, 0u);
 }
+TEST_F(Session, ReconcilesBurstAndOverloadThenRestarts) {
+    for (const auto& [name, count] : {std::pair{"burst", 512U}, std::pair{"flood", 8192U}}) {
+        ASSERT_TRUE(session.start({name}));
+        ASSERT_TRUE(waitFor(CaptureState::Stopped)) << session.snapshot().error;
+        const auto stats = session.snapshot().stats;
+        const auto& t = stats.totals;
+        EXPECT_EQ(t.packets, count);
+        EXPECT_EQ(t.original, count * 1500U);
+        EXPECT_EQ(t.captured, t.original);
+        EXPECT_FALSE(t.kernelDrops.has_value());
+        EXPECT_EQ(stats.queuedRecords + stats.queueDrops + t.transportDrops, t.packets);
+        EXPECT_LE(stats.queuedBytes, queueBytes);
+        EXPECT_LE(stats.queuedRecords, queueRecords);
+        auto batch = session.take(queueRecords);
+        ASSERT_FALSE(batch.empty());
+        std::uint64_t previous = 0;
+        std::size_t memory = 0;
+        for (const auto& p : batch) {
+            ASSERT_GT(p.sequence, previous);
+            ASSERT_LE(p.sequence, t.packets);
+            EXPECT_EQ(p.timestampUs, 123000000 + static_cast<std::int64_t>(p.sequence) - 1);
+            EXPECT_EQ(p.bytes.size(), 1500U);
+            ASSERT_TRUE(p.decoded());
+            EXPECT_EQ(p.decoded()->protocol, "UDP");
+            previous = p.sequence;
+            memory += p.cost();
+        }
+        EXPECT_EQ(memory, stats.queuedBytes);
+        EXPECT_EQ(session.snapshot().stats.queuedBytes, 0U);
+        ASSERT_TRUE(session.clear());
+    }
+}
 TEST_F(Session, StopsUnderLoadWithBoundedQueue) {
     ASSERT_TRUE(session.start({"traffic"}));
     ASSERT_TRUE(waitFor(CaptureState::Running));

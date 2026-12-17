@@ -52,6 +52,30 @@ TEST_F(LocalChannel, RejectsReverseDirectionAndOversizedCommands) {
     ASSERT_TRUE(ipc::sendFrame(pair[0], frame));
     EXPECT_THROW(ipc::receiveCommand(pair[1]), std::runtime_error);
 }
+TEST_F(LocalChannel, RecoversFromBackpressureWithoutReorderingOrDuplicatingFrames) {
+    const int small = 4096;
+    ASSERT_EQ(setsockopt(pair[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)), 0);
+    CapturedPacket packet;
+    packet.bytes.resize(1500, 0x42);
+    packet.original = 1500;
+    std::uint64_t count = 0;
+    while (count < 1024) {
+        packet.sequence = count + 1;
+        if (!ipc::sendFrame(pair[0], ipc::encode(packet), 0))
+            break;
+        ++count;
+    }
+    ASSERT_GT(count, 0U);
+    ASSERT_LT(count, 1024U);
+    for (std::uint64_t i = 1; i <= count; ++i) {
+        const auto frame = std::get<CapturedPacket>(ipc::receive(pair[1]));
+        EXPECT_EQ(frame.sequence, i);
+        EXPECT_EQ(frame.bytes, packet.bytes);
+    }
+    packet.sequence = count + 2;
+    ASSERT_TRUE(ipc::sendFrame(pair[0], ipc::encode(packet), 0));
+    EXPECT_EQ(std::get<CapturedPacket>(ipc::receive(pair[1])).sequence, count + 2);
+}
 TEST_F(LocalChannel, RealHelperRejectsStopBeforeOpen) {
     posix_spawn_file_actions_t actions;
     ASSERT_EQ(posix_spawn_file_actions_init(&actions), 0);
