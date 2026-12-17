@@ -2,6 +2,8 @@
 #include <array>
 namespace sonda::protocols::detail {
 void Parser::transport(Region r, std::uint8_t protocol, bool v6) {
+    if (protocol == (v6 ? 58 : 1))
+        return icmp(r, v6);
     if (protocol != 6 && protocol != 17) {
         result.info = "Protocolo IP " + to_string(protocol);
         throw Issue{Unsupported, "Protocolo IP não suportado"};
@@ -47,6 +49,5 @@ void Parser::transport(Region r, std::uint8_t protocol, bool v6) {
     }
     field(r, "Payload disponível", to_string(r.data.size()) + " B", 0, r.data.size());
     result.info += "  ·  " + to_string(r.data.size()) + " B disponíveis";
-    (void)v6;
 }
 } // namespace sonda::protocols::detail
