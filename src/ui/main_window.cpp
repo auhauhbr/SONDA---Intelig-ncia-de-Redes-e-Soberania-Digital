@@ -243,10 +243,9 @@ QWidget* MainWindow::overview() {
     table->setAlternatingRowColors(true);
     table->setShowGrid(false);
     table->setWordWrap(false);
-    connect(table, &QTableWidget::currentCellChanged, this, [this](int rowIndex) {
-        if (rowIndex >= 0) {
-            selector->setCurrentIndex(rowIndex);
-        }
+    connect(table, &QTableWidget::itemSelectionChanged, this, [this] {
+        const auto rows = table->selectionModel()->selectedRows();
+        selector->setCurrentIndex(rows.isEmpty() ? -1 : rows.first().row());
     });
     layout->addWidget(table, 1);
     layout->addWidget(label("Fonte local · libpcap     /     —  Informação indisponível", "muted"));
@@ -332,13 +331,15 @@ void MainWindow::refresh() {
 }
 
 void MainWindow::selectInterface(int row) {
-    if (row < 0) {
-        return;
-    }
     const QSignalBlocker block(table);
-    table->selectRow(row);
-    discoveryNotice->hide();
-    settings.interfaceName = selector->itemData(row).toByteArray().toStdString();
+    if (row < 0) {
+        table->clearSelection();
+        settings.interfaceName.reset();
+    } else {
+        table->selectRow(row);
+        discoveryNotice->hide();
+        settings.interfaceName = selector->itemData(row).toByteArray().toStdString();
+    }
     persist();
 }
 

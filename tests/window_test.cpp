@@ -43,6 +43,16 @@ TEST_F(Window, DisplaysEmptyListWithoutSelectingAnything) {
     EXPECT_EQ(writes, 0);
 }
 
+TEST_F(Window, FocusingTableDoesNotSelectAnInterface) {
+    MainWindow window({}, services);
+    window.show();
+    QApplication::processEvents();
+    window.findChild<QTableWidget*>()->setFocus(Qt::TabFocusReason);
+    QApplication::processEvents();
+    EXPECT_EQ(window.findChild<QComboBox*>("interfaceSelector")->currentIndex(), -1);
+    EXPECT_EQ(writes, 0);
+}
+
 TEST_F(Window, SynchronizesTableAndSelector) {
     MainWindow window({}, services);
     window.show();
@@ -59,6 +69,9 @@ TEST_F(Window, SynchronizesTableAndSelector) {
     EXPECT_EQ(table->currentRow(), 0);
     EXPECT_EQ(saved.interfaceName, "eth0");
     EXPECT_EQ(writes, 2);
+    table->clearSelection();
+    EXPECT_EQ(selector->currentIndex(), -1);
+    EXPECT_FALSE(saved.interfaceName);
 }
 
 TEST_F(Window, DoesNotReplaceMissingPreferenceOnRefresh) {
