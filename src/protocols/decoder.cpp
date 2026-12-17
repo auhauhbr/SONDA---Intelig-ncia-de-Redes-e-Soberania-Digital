@@ -161,6 +161,8 @@ void Parser::linkLayer(int link, Region r) {
     }
     if (type == 0x0806)
         return arp(r);
+    if (type == 0x86dd)
+        return ipv6(r);
     if (type == 0x0800)
         return ipv4(r);
     result.info = "EtherType " + hex(type);

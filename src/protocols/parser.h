@@ -65,6 +65,7 @@ private:
     void linkLayer(int link, Region r);
     void arp(Region r);
     void ipv4(Region r);
+    void ipv6(Region r);
     void options(Region r, bool tcp);
     void transport(Region r, std::uint8_t protocol, bool ipv6);
 };
