@@ -53,6 +53,10 @@ if(BUILD_TESTING)
     target_link_libraries(sonda_tests PRIVATE GTest::gtest_main sonda_capture PkgConfig::PCAP)
     target_link_libraries(sonda_tests PRIVATE sonda_storage SQLite3::SQLite3 Qt6::Core)
     gtest_discover_tests(sonda_tests)
+
+    add_executable(sonda_window_tests tests/window_test.cpp)
+    target_link_libraries(sonda_window_tests PRIVATE GTest::gtest sonda_ui)
+    gtest_discover_tests(sonda_window_tests)
 endif()
 
 add_executable(sonda src/app/main.cpp)
