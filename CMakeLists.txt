@@ -105,6 +105,10 @@ install(FILES resources/icons/sonda.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/ico
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/sonda)
 
 if(BUILD_TESTING)
+    add_executable(sonda_decoder_tests tests/decoder_test.cpp)
+    target_link_libraries(sonda_decoder_tests PRIVATE GTest::gtest_main sonda_protocols PkgConfig::PCAP)
+    gtest_discover_tests(sonda_decoder_tests)
+
     add_executable(sonda_tests
         tests/startup_test.cpp tests/discovery_test.cpp tests/storage_test.cpp tests/resource_profile_test.cpp)
     target_link_libraries(sonda_tests PRIVATE GTest::gtest_main sonda_capture sonda_sovereignty
