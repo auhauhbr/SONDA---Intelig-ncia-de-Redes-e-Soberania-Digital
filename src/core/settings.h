@@ -1,10 +1,11 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
 namespace sonda {
-enum class Theme { Dark, Light };
+enum class Theme : std::uint8_t { Dark, Light };
 
 struct Settings {
     Theme theme = Theme::Dark;

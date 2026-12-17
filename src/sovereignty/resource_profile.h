@@ -7,7 +7,7 @@
 #include <variant>
 
 namespace sonda::sovereignty {
-enum class Confidence { Low, Medium, High };
+enum class Confidence : std::uint8_t { Low, Medium, High };
 struct Unknown {};
 struct Indeterminate {};
 
