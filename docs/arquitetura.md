@@ -6,7 +6,9 @@
 | --- | --- | --- |
 | `sonda` | `src/app` | Inicializa o Qt, resolve o caminho XDG e conecta os serviços à janela. |
 | `sonda_core` | `src/core` | Define tipos C++ de configuração e interface de rede, sem dependências de GUI. |
-| `sonda_capture` | `src/capture` | Descoberta, fontes libpcap, protocolo local, sessão, estatísticas e fila limitada. |
+| `sonda_capture` | `src/capture` | Descoberta, fontes libpcap, protocolo local, estatísticas e fila limitada. |
+| `sonda_session` | `src/capture/session.cpp` | Supervisiona o filho e coordena a decodificação no processo comum. |
+| `sonda_protocols` | `src/protocols` | Lê os cabeçalhos e produz metadados independentes de Qt e do auxiliar. |
 | `sonda_storage` | `src/storage` | Inicializa o SQLite, verifica a versão e lê ou grava preferências. |
 | `sonda_sovereignty` | `src/sovereignty` | Define o modelo de procedência de dados para uso futuro. |
 | `sonda-capture` | `src/helper` | Valida o canal, abre a fonte ao vivo, reduz privilégios e atende uma sessão. |
@@ -41,7 +43,9 @@ Em estados terminais, uma sessão sem pacotes pode ser reiniciada imediatamente.
 
 ### Fronteira de privilégio
 
-A GUI exige identidade comum e conjuntos de capabilities vazios antes do Qt. Resolve o auxiliar a partir do diretório real da aplicação e do caminho relativo definido pelo CMake. O build reproduz a instalação em `bin` e `libexec/sonda`. O programa ignora o PATH, o diretório de trabalho e eventuais cópias ao lado da GUI. O diagnóstico `--verificar-auxiliar` compartilha essa função.
+Antes de iniciar o Qt, a GUI recusa root e divergência de UID ou GID real e efetivo. A comparação anterior de todos os conjuntos com um objeto vazio também rejeitava um conjunto herdável isolado. Agora, se somente o conjunto herdável tiver bits, a GUI tenta esvaziá-lo no próprio processo. Qualquer falha, capability permitida ou efetiva causa recusa. A GUI relê os conjuntos e exige que estejam vazios. Pela [semântica do Linux](https://man7.org/linux/man-pages/man7/capabilities.7.html), capabilities ambientes são subconjunto das permitidas e herdáveis. O conjunto limitante não concede privilégios por si. A GUI não ativa `no_new_privs` antes de executar o auxiliar, pois isso impediria sua elevação controlada.
+
+A GUI resolve o auxiliar a partir do diretório real da aplicação e do caminho relativo definido pelo CMake. O build reproduz a instalação em `bin` e `libexec/sonda`. O programa ignora o PATH, o diretório de trabalho e eventuais cópias ao lado da GUI. O diagnóstico `--verificar-auxiliar` compartilha essa função.
 
 O auxiliar rejeita root, divergência de UID ou GID real e efetivo e argumentos adicionais. Exige socket Unix anônimo de mensagens sequenciadas com `SO_PEERCRED` do pai e mesmo UID. Essa verificação vincula a sessão ao criador do canal, sem autenticar o software do pai. O grupo de execução continua sendo a fronteira de autorização. O processo redireciona as saídas, fecha os descritores excedentes com `close_range`, muda para `/`, limpa o ambiente, ativa `PR_SET_NO_NEW_PRIVS` e desabilita dumps.
 
@@ -75,6 +79,12 @@ Um par anônimo `AF_UNIX/SOCK_SEQPACKET` preserva a fronteira de cada mensagem. 
 
 O primeiro comando deve ser início. Depois, o único comando permitido é parar. A confirmação precede qualquer pacote ou relatório. Cada canal corresponde a uma sessão. O receptor associa o identificador local, o nome e o enlace aos pacotes. Valida sequência crescente, comprimentos, limites de snaplen, totais monotônicos e correspondência entre entregas e perdas. Os bytes excedentes de cada amostra devem caber na quantidade de registros perdidos, respeitando o snaplen e o tamanho original de 32 bits. Versão desconhecida, truncamento, tipo indevido, fechamento inesperado e diagnósticos de falha encerram a sessão. Não há comandos para executar programas, abrir arquivos ou transmitir pacotes de rede.
 
+## Decodificação sem privilégios
+
+O auxiliar transmite apenas o protocolo local v1. O alvo `sonda-capture` não liga o motor de protocolos. A thread leitora valida o registro IPC, associa o enlace e chama `CapturedPacket::interpret` antes de adquirir o mutex de publicação. Cada registro recebe uma interpretação imutável compartilhada. Os campos guardam intervalos e textos próprios, sem ponteiros para o buffer da libpcap.
+
+A tabela usa o resumo e só constrói itens gráficos da árvore para o pacote selecionado. A seleção acompanha o registro na remoção de linhas anteriores. Quando o pacote sai da retenção, a árvore e o hexadecimal são limpos. O destaque calcula apenas as linhas visíveis. A [referência de protocolos](protocolos.md) detalha estados, campos, limites e testes.
+
 ## Memória, descarte e estatísticas
 
 | Limite | Padrão | Faixa |
@@ -93,7 +103,7 @@ O auxiliar contabiliza cada registro lido da libpcap, mesmo que a aplicação n�
 - **Internos** soma perdas no transporte, recusas da fila e remoções por retenção. A tela de captura discrimina as três parcelas. A remoção por retenção pode atingir registros já inspecionados.
 - **Volumes** somam `caplen` e `len` separadamente. Entre relatórios, os totais incluem as entregas já observadas. As lacunas na sequência revelam perdas no canal. Os bytes dessas lacunas só entram na próxima amostra do auxiliar. Falhas abruptas podem deixar o último intervalo incompleto.
 - **Taxas** usam diferenças dos totais por tempo monotônico entre relatórios, emitidos aproximadamente a cada 250 ms e ao fim. A transferência usa bytes capturados. O gráfico preserva até 30 segundos e no máximo 300 amostras. Taxas instantâneas ficam indisponíveis após a parada.
-- **Memória estimada** considera o tamanho do registro, capacidade do vetor e do nome. É uma estimativa conservadora dos registros, separada do RSS. Alocador, metadados dos contêineres, lote transitório, visualizador hexadecimal, Qt, buffers do kernel e libpcap não entram nessa soma.
+- **Memória estimada** considera o tamanho do registro, capacidades do vetor e do nome, objeto decodificado, vetores de camadas e campos, textos e estimativa de controle do ponteiro compartilhado. É uma estimativa conservadora dos registros, separada do RSS. Alocador, metadados dos contêineres, lote transitório, visualizador hexadecimal, Qt, buffers do kernel e libpcap não entram nessa soma.
 
 ## Preferências e esquema
 
@@ -136,7 +146,9 @@ cmake --build build/tsan
 ctest --test-dir build/tsan --output-on-failure
 
 find src tests benchmarks \( -name '*.h' -o -name '*.cpp' \) -print0 | xargs -0 clang-format --dry-run -Werror
-find src tests benchmarks -name '*.cpp' -print0 | xargs -0 -n1 clang-tidy -p build/sanitize --warnings-as-errors='*'
+find src tests benchmarks -name '*.cpp' ! -name fuzz_decoder.cpp -print0 | xargs -0 -n1 clang-tidy -p build/sanitize --warnings-as-errors='*'
 ```
+
+Para analisar o alvo de fuzzing, configure o [build instrumentado](protocolos.md#fuzzing-reproduzível) e execute `clang-tidy -p build/fuzz tests/fuzz_decoder.cpp` na raiz.
 
 A validação de loopback é opcional e separada da suíte offline. Consulte o [README](../README.md#testes-e-desempenho) e as [medições de desempenho](desempenho.md).

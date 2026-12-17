@@ -2,7 +2,7 @@
 
 Analisador de tráfego de rede de código aberto para Linux. O Sonda permite observar localmente como os dados circulam e busca tornar a infraestrutura da Internet mais transparente para quem a utiliza.
 
-**Fase 2.1 · versão 0.2.1** — Captura passiva com libpcap, estatísticas de sessão e inspeção de bytes em Qt 6 Widgets. Use apenas interfaces e redes em que tenha autorização para capturar tráfego.
+**Fase 3 · versão 0.3.0** — Captura passiva com libpcap, estatísticas de sessão e decodificação local de protocolos em Qt 6 Widgets. Use apenas interfaces e redes em que tenha autorização para capturar tráfego.
 
 ## Primeiros passos
 
@@ -10,10 +10,14 @@ Analisador de tráfego de rede de código aberto para Linux. O Sonda permite obs
 2. Escolha a interface pela tabela ou pelo seletor superior. Confira o identificador técnico. A fonte `any` pode incluir múltiplas interfaces e registrar o mesmo tráfego mais de uma vez.
 3. Em **Captura**, ajuste o tamanho máximo por pacote, buffer, timeout e limites de retenção. Os ajustes valem para a próxima sessão. Para capturar ao vivo, o auxiliar precisa de [permissão de captura](#habilitar-a-captura-no-linux).
 4. Clique em **Iniciar captura**. Observe taxas, volumes e descartes na visão geral ou no painel detalhado. O gráfico mantém até 30 segundos de amostras. Um travessão indica informação indisponível.
-5. Em **Pacotes**, selecione uma linha. O painel inferior mostra deslocamento, hexadecimal e ASCII dos bytes disponíveis. É possível redimensionar os painéis e colunas, selecionar trechos e copiar manualmente com Ctrl+C. Tenha cuidado com o histórico da área de transferência.
+5. Em **Pacotes**, selecione uma linha. A tabela mostra os endereços, protocolo, comprimento capturado e resumo. Expanda as camadas e selecione um campo para destacar o intervalo no hexadecimal e no ASCII. Ctrl+C copia a linha na tabela ou o valor na árvore. O menu de contexto permite copiar uma célula. É possível redimensionar os painéis e colunas, selecionar trechos e copiar manualmente com Ctrl+C. Tenha cuidado com o histórico da área de transferência.
 6. Clique em **Interromper**. Os registros retidos ficam disponíveis para inspeção. Se houver dados, use **Limpar sessão** em **Captura** antes de iniciar outra. Fechar a aplicação também encerra a captura.
 
 **Configurações** alterna entre os temas escuro e claro. **Sobre** apresenta o projeto e a licença. A visão geral identifica as versões do sistema e das bibliotecas. A classificação das interfaces usa libpcap e sysfs. A associação a contêineres é uma estimativa sinalizada. Descrições conhecidas aparecem em português e identificadores técnicos são preservados.
+
+## Protocolos disponíveis
+
+A [referência de decodificação](docs/protocolos.md) cobre Ethernet II, VLANs, Linux SLL/SLL2, loopback, ARP, IPv4, IPv6, TCP, UDP, ICMP, ICMPv6 e DNS. O inspetor diferencia registros decodificados, parciais, truncados, malformados e não suportados. Comprimentos originais e capturados permanecem acessíveis. Não há remontagem, descriptografia, consulta DNS externa ou validação matemática de checksums.
 
 ## Privacidade e soberania digital
 
@@ -46,6 +50,10 @@ ctest --preset release
 ```
 
 O CMake usa bibliotecas do sistema. Para compilar sem a suíte e os benchmarks, configure com `-DBUILD_TESTING=OFF`. Uma instalação local sem privilégios pode ser feita com `cmake --install build/release --prefix "$HOME/.local"`. Ela não concede permissões de captura.
+
+### Inicialização no CachyOS
+
+Use primeiro o executável do build como usuário comum. A versão 0.3.0 remove apenas um conjunto herdável isolado e exige conjuntos vazios antes de iniciar o Qt. Confira o contexto da sessão com `grep '^Cap' /proc/$$/status`. Se a sessão propaga capabilities ambientes, use `setpriv --inh-caps=-all --ambient-caps=-all ./build/release/sonda` para iniciar sem propagá-las. Esse comando não concede permissões. A [arquitetura](docs/arquitetura.md#fronteira-de-privilégio) descreve as recusas e a verificação final.
 
 ## Habilitar a captura no Linux
 
@@ -118,8 +126,8 @@ Para reproduzir o benchmark sintético, execute `QT_QPA_PLATFORM=offscreen ./bui
 
 ## Roadmap e limitações
 
-- **Disponível** — descoberta de interfaces, preferências, uma sessão de captura, painel de atividade e bytes dos registros retidos.
+- **Disponível** — descoberta de interfaces, preferências, uma sessão de captura, painel de atividade, decodificação e inspeção de campos e bytes dos registros retidos.
 - **Enlaces ao vivo** — Ethernet, Wi-Fi em modo normal quando exposto como Ethernet, loopback Linux e Linux SLL/SLL2. Fontes especiais ou enlaces incompatíveis ficam indisponíveis. A detecção final ocorre na ativação.
-- **Etapas posteriores** — decodificação de protocolos, conexões, rotas, classificação de infraestrutura, soberania e relatórios. Importação e exportação pela interface ainda não estão disponíveis.
+- **Etapas posteriores** — conexões, rotas, classificação de infraestrutura, soberania e relatórios. Importação e exportação pela interface ainda não estão disponíveis.
 
 Distribuído sob a [Licença Pública Geral GNU, versão 3](LICENSE) (`GPL-3.0-only`).
