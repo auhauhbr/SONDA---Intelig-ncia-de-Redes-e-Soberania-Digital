@@ -97,6 +97,10 @@ A tabela usa o resumo e só constrói itens gráficos da árvore para o pacote s
 
 O registro contém sequência, sessão, fonte, timestamp, enlace, comprimento original e uma cópia própria dos bytes. A quantidade de bytes define o comprimento capturado. O código valida os limites antes de copiar. Quando o comprimento original é maior, o visualizador marca truncamento e exibe somente os bytes disponíveis.
 
+Antes de iniciar o auxiliar, a sessão solicita 1.152 KiB de `SO_SNDBUF` na ponta que enviará os pacotes, se o valor efetivo estiver abaixo de 2.304 KiB. O Linux contabiliza o dobro do pedido e pode limitá-lo. A captura mantém o padrão se a chamada falhar. Esse orçamento do kernel é separado do buffer da libpcap e da fila de entrada. No Linux, `SO_RCVBUF` não regula o fluxo neste tipo de socket. Consulte [unix(7)](https://man7.org/linux/man-pages/man7/unix.7.html) e [socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html).
+
+Cada envio transporta um registro. A thread leitora faz até 64 leituras não bloqueantes por consulta a `poll`, verifica a parada e o prazo antes de cada uma e volta a esperar quando o canal esvazia. O fim do canal sem relatório final continua sendo erro. O envio interrompido antes da transmissão (`EINTR`) é repetido. Somente a recusa temporária do envio de dados por falta de espaço (`EAGAIN` ou `EWOULDBLOCK`) incrementa a perda no IPC. Consulte [send(2)](https://man7.org/linux/man-pages/man2/send.2.html).
+
 O auxiliar contabiliza cada registro lido da libpcap, mesmo que a aplicação não consiga retê-lo. O envio de pacotes é não bloqueante. Canal saturado descarta o registro novo. Mensagens de controle e relatórios têm espera limitada a aproximadamente 500 ms. A fila no processo principal também recusa o mais novo ao atingir um dos limites. A GUI retira até 1.024 registros a cada 100 ms e atualiza o modelo por intervalos. Na tabela, remove os registros mais antigos para receber os recentes. A limpeza descarta os dados restantes por ação do usuário.
 
 - **Sistema** mostra o último `ps_drop` de 32 bits disponível em `pcap_stats`. A semântica depende do sistema e o contador pode dar a volta. Uma falha de consulta aparece como indisponível.
@@ -104,6 +108,13 @@ O auxiliar contabiliza cada registro lido da libpcap, mesmo que a aplicação n�
 - **Volumes** somam `caplen` e `len` separadamente. Entre relatórios, os totais incluem as entregas já observadas. As lacunas na sequência revelam perdas no canal. Os bytes dessas lacunas só entram na próxima amostra do auxiliar. Falhas abruptas podem deixar o último intervalo incompleto.
 - **Taxas** usam diferenças dos totais por tempo monotônico entre relatórios, emitidos aproximadamente a cada 250 ms e ao fim. A transferência usa bytes capturados. O gráfico preserva até 30 segundos e no máximo 300 amostras. Taxas instantâneas ficam indisponíveis após a parada.
 - **Memória estimada** considera o tamanho do registro, capacidades do vetor e do nome, objeto decodificado, vetores de camadas e campos, textos e estimativa de controle do ponteiro compartilhado. É uma estimativa conservadora dos registros, separada do RSS. Alocador, metadados dos contêineres, lote transitório, visualizador hexadecimal, Qt, buffers do kernel e libpcap não entram nessa soma.
+
+Ao encerrar normalmente, antes da limpeza e fora da transferência de um lote, as contagens devem satisfazer as duas relações.
+
+- Observados pela libpcap = encaminhados pelo auxiliar + perdas no IPC.
+- Encaminhados = recusados pela fila + aguardando na fila + removidos por retenção + disponíveis na tabela.
+
+Após o último lote, a parcela aguardando na fila é zero. O contador do sistema fica fora dessas somas. As perdas internas medem lacunas no registro local do tráfego e não permitem concluir que houve perda de pacotes na conexão de Internet.
 
 ## Preferências e esquema
 

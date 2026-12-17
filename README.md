@@ -2,7 +2,7 @@
 
 Analisador de tráfego de rede de código aberto para Linux. O Sonda permite observar localmente como os dados circulam e busca tornar a infraestrutura da Internet mais transparente para quem a utiliza.
 
-**Fase 3 · versão 0.3.0** — Captura passiva com libpcap, estatísticas de sessão e decodificação local de protocolos em Qt 6 Widgets. Use apenas interfaces e redes em que tenha autorização para capturar tráfego.
+**Fase 3.1 · versão 0.3.1** — Captura passiva com libpcap, estatísticas de sessão e decodificação local de protocolos em Qt 6 Widgets. Use apenas interfaces e redes em que tenha autorização para capturar tráfego.
 
 ## Primeiros passos
 
@@ -53,7 +53,7 @@ O CMake usa bibliotecas do sistema. Para compilar sem a suíte e os benchmarks, 
 
 ### Inicialização no CachyOS
 
-Use primeiro o executável do build como usuário comum. A versão 0.3.0 remove apenas um conjunto herdável isolado e exige conjuntos vazios antes de iniciar o Qt. Confira o contexto da sessão com `grep '^Cap' /proc/$$/status`. Se a sessão propaga capabilities ambientes, use `setpriv --inh-caps=-all --ambient-caps=-all ./build/release/sonda` para iniciar sem propagá-las. Esse comando não concede permissões. A [arquitetura](docs/arquitetura.md#fronteira-de-privilégio) descreve as recusas e a verificação final.
+Use primeiro o executável do build como usuário comum. Desde a versão 0.3.0, o Sonda remove apenas um conjunto herdável isolado e exige conjuntos vazios antes de iniciar o Qt. Confira o contexto da sessão com `grep '^Cap' /proc/$$/status`. Se a sessão propaga capabilities ambientes, use `setpriv --inh-caps=-all --ambient-caps=-all ./build/release/sonda` para iniciar sem propagá-las. Esse comando não concede permissões. A [arquitetura](docs/arquitetura.md#fronteira-de-privilégio) descreve as recusas e a verificação final.
 
 ## Habilitar a captura no Linux
 
@@ -122,7 +122,7 @@ cmake --build --preset release --target sonda_loopback
 
 O teste não gera tráfego. Uma sessão sem pacotes verifica apenas abertura e encerramento. Para homologar a recepção, observe tráfego conhecido. A opção `--installed` usa o caminho fixado na configuração do build. O código de saída 77 indica falta de permissão. Também é possível configurar `-DSONDA_LIVE_TEST=ON` para registrar em CTest o teste com o auxiliar do próprio build.
 
-Para reproduzir o benchmark sintético, execute `QT_QPA_PLATFORM=offscreen ./build/release/sonda_benchmark`. Consulte [método e resultados](docs/desempenho.md) e [arquitetura, protocolo e sanitizadores](docs/arquitetura.md).
+Para medir as rajadas sintéticas no canal de captura, execute `./build/release/sonda_benchmark --ipc`. Para medir a decodificação e a resposta da interface, execute `QT_QPA_PLATFORM=offscreen ./build/release/sonda_benchmark`. Consulte [método e resultados](docs/desempenho.md) e [arquitetura, protocolo e sanitizadores](docs/arquitetura.md).
 
 ## Roadmap e limitações
 
