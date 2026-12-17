@@ -43,7 +43,7 @@ target_link_libraries(sonda_storage PUBLIC sonda_core PRIVATE SQLite3::SQLite3)
 
 add_library(sonda_capture STATIC
     src/capture/discovery.cpp src/capture/interfaces.cpp src/capture/types.cpp
-    src/capture/source.cpp)
+    src/capture/source.cpp src/capture/protocol.cpp)
 target_link_libraries(sonda_capture PUBLIC sonda_core PkgConfig::PCAP Threads::Threads)
 
 add_library(sonda_ui OBJECT
