@@ -1,0 +1,10 @@
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-use-after-move,
+  bugprone-dangling-handle,
+  bugprone-unused-return-value,
+  performance-*,
+  modernize-use-nullptr,
+  modernize-use-override
+HeaderFilterRegex: '(^|/)src/'
