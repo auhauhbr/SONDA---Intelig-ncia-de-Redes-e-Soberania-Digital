@@ -1,3 +1,4 @@
+#include "capture/session.h"
 #include "frames.h"
 #include "protocols/decoder.h"
 #include "ui/main_window.h"
@@ -45,6 +46,34 @@ TEST(PacketTable, LimitsRowsAndMemoryAndClears) {
     EXPECT_EQ(model.memory(), 0u);
     model.clear();
     EXPECT_EQ(model.evicted(), 0u);
+}
+TEST(PacketTable, ReconcilesChannelAndQueueLossesWithRetention) {
+    CaptureSession session(FIXTURE_PATH);
+    CaptureConfiguration config{"flood"};
+    config.records = 128;
+    ASSERT_TRUE(session.start(config));
+    QElapsedTimer timer;
+    timer.start();
+    while (active(session.snapshot().state) && timer.elapsed() < 5000)
+        QThread::msleep(5);
+    const auto snap = session.snapshot();
+    ASSERT_EQ(snap.state, CaptureState::Stopped) << snap.error;
+    PacketModel model;
+    for (;;) {
+        auto batch = session.take();
+        if (batch.empty())
+            break;
+        model.append(std::move(batch), config);
+        ASSERT_LE(model.memory(), config.memory);
+        ASSERT_LE(static_cast<std::size_t>(model.rowCount()), config.records);
+    }
+    const auto rows = static_cast<std::uint64_t>(model.rowCount());
+    EXPECT_GT(rows, 0U);
+    EXPECT_EQ(snap.stats.queuedRecords, model.evicted() + rows);
+    EXPECT_EQ(snap.stats.totals.packets,
+              snap.stats.totals.transportDrops + snap.stats.queueDrops + model.evicted() + rows);
+    for (int i = 1; i < model.rowCount(); ++i)
+        EXPECT_LT(model.at(i - 1).sequence, model.at(i).sequence);
 }
 TEST(PacketTable, ShowsOnlyCapturedBytes) {
     auto text = hexDump(Bytes{0, 32, 65, 255});
