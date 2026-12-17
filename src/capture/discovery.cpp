@@ -1,4 +1,5 @@
 #include "capture/discovery.h"
+#include "capture/interfaces.h"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -53,7 +54,9 @@ Interfaces discoverInterfaces() {
     Interfaces result;
     for (auto* device = list.get(); device; device = device->next) {
         result.push_back(describeInterface(*device));
+        classify(result.back());
     }
+    std::ranges::stable_sort(result, {}, &NetworkInterface::kind);
     return result;
 }
 

@@ -36,3 +36,6 @@ AGENTS.md
 CODEX.md
 CLAUDE.md
 PROMPTS.md
+*.pcap
+*.pcapng
+*.cap
