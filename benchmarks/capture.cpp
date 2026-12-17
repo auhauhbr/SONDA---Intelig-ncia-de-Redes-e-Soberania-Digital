@@ -26,6 +26,47 @@ long rss() {
     getrusage(RUSAGE_SELF, &usage);
     return usage.ru_maxrss;
 }
+int bursts() {
+    for (const auto& [name, count] : {std::pair{"burst", 512U}, std::pair{"flood", 8192U}}) {
+        CaptureSession session(FIXTURE_PATH);
+        std::uint64_t observed = 0, ipcLost = 0, queueLost = 0, retained = 0;
+        std::size_t peak = 0;
+        QElapsedTimer measurement;
+        measurement.start();
+        for (int iteration = 0; iteration < 10; ++iteration) {
+            if (!session.start({name}))
+                return 1;
+            while (active(session.snapshot().state) && measurement.elapsed() < 30000)
+                QThread::usleep(200);
+            const auto snap = session.snapshot();
+            const auto& stats = snap.stats;
+            const auto& t = stats.totals;
+            if (snap.state != CaptureState::Stopped || t.packets != count ||
+                t.captured != 1500 * t.packets || t.original != t.captured ||
+                t.packets != t.transportDrops + stats.queueDrops + stats.queuedRecords ||
+                stats.queuedBytes > queueBytes || stats.queuedRecords > queueRecords) {
+                std::cerr << "Falha na sessão " << name << " " << snap.error << "\n";
+                return 1;
+            }
+            observed += t.packets;
+            ipcLost += t.transportDrops;
+            queueLost += stats.queueDrops;
+            retained += stats.queuedRecords;
+            peak = std::max(peak, stats.queuedBytes);
+            if (!session.clear())
+                return 1;
+        }
+        const auto elapsed = measurement.nsecsElapsed();
+        auto delivered = observed - ipcLost;
+        std::cout << name << " observed=" << observed << " forwarded=" << delivered
+                  << " ipc_lost=" << ipcLost << " queue_lost=" << queueLost
+                  << " retained=" << retained << " peak_queue_bytes=" << peak << " forwarded_pps="
+                  << static_cast<long long>(static_cast<double>(delivered) * 1e9 /
+                                            static_cast<double>(elapsed))
+                  << " rss_kib=" << rss() << "\n";
+    }
+    return 0;
+}
 void decoding() {
     using namespace samples;
     std::vector<std::pair<std::string, Data>> cases{{"ARP", arp()},
@@ -86,6 +127,8 @@ void saturation() {
 int main(int argc, char** argv) {
     if (geteuid() == 0)
         return 1;
+    if (argc == 2 && std::string_view(argv[1]) == "--ipc")
+        return bursts();
     decoding();
     saturation();
     QApplication app(argc, argv);
