@@ -152,7 +152,7 @@ Message decode(View frame) {
     }
 }
 namespace {
-Message readFrame(int fd, std::span<std::uint8_t> data, bool command) {
+View readFrame(int fd, std::span<std::uint8_t> data) {
     iovec buffer{data.data(), data.size()};
     msghdr message{};
     message.msg_iov = &buffer;
@@ -161,22 +161,33 @@ Message readFrame(int fd, std::span<std::uint8_t> data, bool command) {
     do {
         length = recvmsg(fd, &message, MSG_TRUNC | MSG_DONTWAIT);
     } while (length < 0 && errno == EINTR);
+    if (length < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+        return {};
     if (length <= 0)
         throw std::runtime_error("Canal fechado inesperadamente pelo auxiliar de captura.");
     require(!(message.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) &&
             static_cast<std::size_t>(length) <= data.size());
-    if (command)
-        require(length >= 4 && (data[3] == Start || data[3] == Halt));
-    return decode(View(data.data(), static_cast<std::size_t>(length)));
+    return data.first(static_cast<std::size_t>(length));
 }
 } // namespace
-Message receive(int fd) {
+std::optional<Message> tryReceive(int fd) {
     std::array<std::uint8_t, maxFrame> data;
-    return readFrame(fd, data, false);
+    auto frame = readFrame(fd, data);
+    if (frame.empty())
+        return std::nullopt;
+    return decode(frame);
+}
+Message receive(int fd) {
+    auto message = tryReceive(fd);
+    if (!message)
+        throw std::runtime_error("Nenhuma mensagem disponível no canal de captura.");
+    return std::move(*message);
 }
 Message receiveCommand(int fd) {
     std::array<std::uint8_t, headerSize + 12 + 15> data;
-    return readFrame(fd, data, true);
+    auto frame = readFrame(fd, data);
+    require(frame.size() >= 4 && (frame[3] == Start || frame[3] == Halt));
+    return decode(frame);
 }
 bool sendFrame(int fd, View frame, int timeoutMs) {
     require(frame.size() <= maxFrame);

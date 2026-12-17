@@ -76,6 +76,17 @@ TEST_F(LocalChannel, RecoversFromBackpressureWithoutReorderingOrDuplicatingFrame
     ASSERT_TRUE(ipc::sendFrame(pair[0], ipc::encode(packet), 0));
     EXPECT_EQ(std::get<CapturedPacket>(ipc::receive(pair[1])).sequence, count + 2);
 }
+TEST_F(LocalChannel, DistinguishesEmptyQueueFromClosedChannel) {
+    EXPECT_FALSE(ipc::tryReceive(pair[1]));
+    ASSERT_TRUE(ipc::sendFrame(pair[0], ipc::encode(ipc::Ready{1, 2048})));
+    auto pending = ipc::tryReceive(pair[1]);
+    ASSERT_TRUE(pending);
+    EXPECT_TRUE(std::holds_alternative<ipc::Ready>(*pending));
+    EXPECT_FALSE(ipc::tryReceive(pair[1]));
+    close(pair[0]);
+    pair[0] = -1;
+    EXPECT_THROW(ipc::tryReceive(pair[1]), std::runtime_error);
+}
 TEST_F(LocalChannel, RealHelperRejectsStopBeforeOpen) {
     posix_spawn_file_actions_t actions;
     ASSERT_EQ(posix_spawn_file_actions_init(&actions), 0);

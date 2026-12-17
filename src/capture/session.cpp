@@ -196,6 +196,7 @@ void CaptureSession::readSession(const std::stop_token& token, CaptureConfigurat
         const int fd = child.fd();
         ipc::sendFrame(fd, ipc::encode(config));
         bool stopping = false;
+        unsigned remaining = 0;
         int link = -1;
         std::uint64_t sequence = 0, delivered = 0;
         auto deadline = Clock::now() + 5s;
@@ -207,15 +208,26 @@ void CaptureSession::readSession(const std::stop_token& token, CaptureConfigurat
             }
             if (Clock::now() >= deadline)
                 throw std::runtime_error("Tempo de resposta do auxiliar esgotado.");
-            pollfd input{fd, POLLIN, 0};
-            const int result = poll(&input, 1, 20);
-            if (result < 0 && errno == EINTR)
+            // Drain a bounded burst without polling for each record. Stop and
+            // deadline checks still run before every nonblocking read.
+            if (!remaining) {
+                pollfd input{fd, POLLIN, 0};
+                const int result = poll(&input, 1, 20);
+                if (result < 0 && errno == EINTR)
+                    continue;
+                if (result < 0)
+                    throw std::runtime_error("Falha ao monitorar o auxiliar.");
+                if (!result)
+                    continue;
+                remaining = 64;
+            }
+            auto pending = ipc::tryReceive(fd);
+            if (!pending) {
+                remaining = 0;
                 continue;
-            if (result < 0)
-                throw std::runtime_error("Falha ao monitorar o auxiliar.");
-            if (!result)
-                continue;
-            auto message = ipc::receive(fd);
+            }
+            --remaining;
+            auto& message = *pending;
             if (auto* failure = std::get_if<ipc::Failure>(&message))
                 throw std::runtime_error(failure->text);
             if (auto* ready = std::get_if<ipc::Ready>(&message)) {
