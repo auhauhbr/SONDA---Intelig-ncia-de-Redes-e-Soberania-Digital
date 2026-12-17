@@ -69,5 +69,6 @@ private:
     void options(Region r, bool tcp);
     void transport(Region r, std::uint8_t protocol, bool ipv6);
     void icmp(Region r, bool v6);
+    void dns(Region r);
 };
 } // namespace sonda::protocols::detail

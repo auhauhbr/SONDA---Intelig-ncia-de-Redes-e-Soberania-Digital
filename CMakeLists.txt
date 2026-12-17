@@ -50,7 +50,7 @@ target_include_directories(sonda_sovereignty INTERFACE src)
 add_library(sonda_storage STATIC src/storage/settings_store.cpp)
 target_link_libraries(sonda_storage PUBLIC sonda_core PRIVATE SQLite3::SQLite3)
 
-add_library(sonda_protocols STATIC src/protocols/icmp.cpp src/protocols/transport.cpp src/protocols/ipv6.cpp src/protocols/network.cpp src/protocols/decoder.cpp)
+add_library(sonda_protocols STATIC src/protocols/dns.cpp src/protocols/icmp.cpp src/protocols/transport.cpp src/protocols/ipv6.cpp src/protocols/network.cpp src/protocols/decoder.cpp)
 target_link_libraries(sonda_protocols PUBLIC sonda_core PRIVATE PkgConfig::PCAP)
 
 add_library(sonda_capture STATIC

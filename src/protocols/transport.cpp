@@ -49,5 +49,18 @@ void Parser::transport(Region r, std::uint8_t protocol, bool v6) {
     }
     field(r, "Payload disponível", to_string(r.data.size()) + " B", 0, r.data.size());
     result.info += "  ·  " + to_string(r.data.size()) + " B disponíveis";
+    if ((*t.sourcePort != 53 && *t.destinationPort != 53) || r.data.size() != r.wire)
+        return;
+    if (!tcp)
+        return dns(r);
+    for (unsigned messages = 0; r.wire; ++messages) {
+        if (messages == 4)
+            throw Issue{Partial, "Limite de mensagens DNS por segmento"};
+        if (r.wire < 2 || r.u16(0) > r.wire - 2)
+            throw Issue{Partial, "DNS/TCP requer mais bytes"};
+        auto length = r.u16(0);
+        dns(r.tail(2).limit(length));
+        r = r.tail(2U + length);
+    }
 }
 } // namespace sonda::protocols::detail
