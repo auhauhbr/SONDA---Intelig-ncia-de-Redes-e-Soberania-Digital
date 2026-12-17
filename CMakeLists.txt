@@ -30,3 +30,12 @@ endif()
 
 add_library(sonda_core INTERFACE)
 target_include_directories(sonda_core INTERFACE src)
+
+add_library(sonda_capture src/capture/discovery.cpp)
+target_link_libraries(sonda_capture PUBLIC sonda_core PRIVATE PkgConfig::PCAP)
+
+if(BUILD_TESTING)
+    add_executable(sonda_tests tests/discovery_test.cpp)
+    target_link_libraries(sonda_tests PRIVATE GTest::gtest_main sonda_capture PkgConfig::PCAP)
+    gtest_discover_tests(sonda_tests)
+endif()
