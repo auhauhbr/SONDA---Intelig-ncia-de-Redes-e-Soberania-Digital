@@ -15,6 +15,7 @@
 #include <QThread>
 #include <QTimer>
 #include <iostream>
+#include <stdexcept>
 #include <sys/resource.h>
 #include <unistd.h>
 
@@ -34,7 +35,7 @@ void decoding() {
                                                     {"ICMP", v4(1, {8, 0, 0, 0, 0, 1, 0, 1})},
                                                     {"ICMPv6", v6(58, {128, 0, 0, 0, 0, 1, 0, 1})},
                                                     {"DNS", dns(response())},
-                                                    {"malformed", dns(response(5, {0xc0, 26}))}};
+                                                    {"malformed", dns(response(5, {0xc0, 38}))}};
     auto vlan = cases.front().second;
     vlan.insert(vlan.begin() + 12, {0x81, 0, 0, 1});
     cases.emplace_back("VLAN_ARP", vlan);
@@ -51,6 +52,8 @@ void decoding() {
                 ++malformed;
         }
         auto ns = timer.nsecsElapsed();
+        if (i < cases.size() && malformed != (cases[i].first == "malformed" ? count : 0U))
+            throw std::logic_error("Classificação inesperada da amostra sintética.");
         std::cout << (i == cases.size() ? "mixed" : cases[i].first)
                   << " pps=" << static_cast<long long>(count * 1e9 / static_cast<double>(ns))
                   << " metadata_mean=" << bytes / count << " malformed=" << malformed << "\n";

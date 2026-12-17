@@ -208,6 +208,8 @@ TEST(Dns, ValidatesResourceData) {
     EXPECT_EQ(parse(dns(response(99, {}))).status, Partial);
 }
 TEST(Dns, RejectsLoopsForwardAndNonLabelTargets) {
+    EXPECT_EQ(parse(dns(response(5, {0xc0, 26}))).status, Decoded);
+    EXPECT_EQ(parse(dns(response(5, {0xc0, 38}))).status, Malformed);
     for (auto target : {0, 13, 26, 28, 255}) {
         auto r = response();
         r[27] = static_cast<std::uint8_t>(target);
