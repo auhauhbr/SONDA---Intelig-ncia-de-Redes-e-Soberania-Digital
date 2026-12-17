@@ -55,6 +55,28 @@ TEST_F(Storage, RejectsUnknownSchema) {
     EXPECT_EQ(sqlite3_exec(db, "PRAGMA user_version=2", nullptr, nullptr, nullptr), SQLITE_OK);
     ASSERT_EQ(sqlite3_close(db), SQLITE_OK);
     EXPECT_THROW(SettingsStore{path}, std::runtime_error);
-    EXPECT_THROW(SettingsStore{path}, std::runtime_error);
+    ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+    sqlite3_stmt* query = nullptr;
+    ASSERT_EQ(sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &query, nullptr), SQLITE_OK);
+    EXPECT_EQ(sqlite3_step(query), SQLITE_ROW);
+    EXPECT_EQ(sqlite3_column_int(query, 0), 2);
+    EXPECT_EQ(sqlite3_finalize(query), SQLITE_OK);
+    EXPECT_EQ(sqlite3_close(db), SQLITE_OK);
+}
+
+TEST_F(Storage, PreservesLastSavedSettingsAfterWriteError) {
+    SettingsStore store(path);
+    const Settings saved{Theme::Light, "eth0"};
+    store.save(saved);
+    sqlite3* db = nullptr;
+    ASSERT_EQ(sqlite3_open(path.c_str(), &db), SQLITE_OK);
+    EXPECT_EQ(sqlite3_exec(db,
+                           "CREATE TRIGGER deny_write BEFORE INSERT ON settings "
+                           "BEGIN SELECT RAISE(ABORT, 'denied'); END;",
+                           nullptr, nullptr, nullptr),
+              SQLITE_OK);
+    EXPECT_EQ(sqlite3_close(db), SQLITE_OK);
+    EXPECT_THROW(store.save({}), std::runtime_error);
+    EXPECT_EQ(store.load(), saved);
 }
 } // namespace
