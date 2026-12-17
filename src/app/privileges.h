@@ -1,10 +1,11 @@
 #pragma once
 #include "core/privileges.h"
+#include <cstdint>
 
 namespace sonda {
 // Never start Qt with active privileges. A session may have a nonempty
 // inheritable set even though no privileges were granted by exec.
-enum class StartupAction { Allow, ClearInherited, Reject };
+enum class StartupAction : std::uint8_t { Allow, ClearInherited, Reject };
 
 inline StartupAction startupAction(cap_t actual) {
     Capabilities stripped(actual ? cap_dup(actual) : nullptr, cap_free);

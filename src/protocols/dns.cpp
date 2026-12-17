@@ -133,7 +133,7 @@ void Parser::dns(Region r) {
                   cursor + 2, 2);
             cursor += 4;
             if (j == 0 && (section == 0 || (section == 1 && !r.u16(4))))
-                result.info += " · " + label + " " + name;
+                result.info.append(" · ").append(label).append(" ").append(name);
             if (!section)
                 continue;
             if (opt) {
