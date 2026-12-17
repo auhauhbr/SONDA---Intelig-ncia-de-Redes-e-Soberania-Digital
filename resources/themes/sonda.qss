@@ -76,3 +76,9 @@ QPushButton#start:focus { border: 2px solid @accent; padding: 6px 11px; }
 QLabel#metric { font-size: 16px; font-weight: 600; }
 QSplitter::handle { background: @line; height: 3px; }
 QScrollArea { border: none; }
+QTreeView { background: @panel; alternate-background-color: @alternate; border: 1px solid @line; }
+QTreeView::item { min-height: 24px; padding: 1px 4px; }
+QTreeView::item:selected { background: @selected; color: @accent; }
+QTreeView:focus { border-color: @accent; }
+QPlainTextEdit#hexDump { font-size: 12px; padding: 6px; }
+QSplitter::handle:horizontal { width: 4px; }

@@ -8,10 +8,13 @@
 #include <QLabel>
 #include <QMenu>
 #include <QPlainTextEdit>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStyledItemDelegate>
 #include <QTableView>
+#include <QTextBlock>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 
 namespace sonda {
@@ -177,6 +180,113 @@ void allowRowCopy(QTableView* view) {
         QApplication::clipboard()->setText(values.join('\t'));
     });
 }
+namespace {
+class HexView final : public QPlainTextEdit {
+public:
+    HexView() {
+        setObjectName("hexDump");
+        setAccessibleName("Offset, hexadecimal e ASCII");
+        setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        setLineWrapMode(QPlainTextEdit::NoWrap);
+        setReadOnly(true);
+        setUndoRedoEnabled(false);
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { highlight(); });
+    }
+    void mark(int pos, int size) {
+        start = pos;
+        end = pos + size;
+        if (size) {
+            auto cursor = QTextCursor(document()->findBlockByNumber(pos / 16));
+            if (!cursor.isNull()) {
+                cursor.setPosition(cursor.position() + column(pos % 16));
+                setTextCursor(cursor);
+                ensureCursorVisible();
+            }
+        }
+        highlight();
+    }
+
+private:
+    int start = 0, end = 0;
+    static int column(int n) {
+        return 11 + 3 * n + (n >= 8 ? 1 : 0);
+    }
+    void resizeEvent(QResizeEvent* event) override {
+        QPlainTextEdit::resizeEvent(event);
+        highlight();
+    }
+    void highlight() {
+        QList<QTextEdit::ExtraSelection> selections;
+        if (start < end) {
+            const auto top = firstVisibleBlock().blockNumber();
+            const auto bottom =
+                top + viewport()->height() / std::max(fontMetrics().height(), 1) + 3;
+            for (int row = std::max(top, start / 16); row <= bottom && row * 16 < end; ++row) {
+                const auto block = document()->findBlockByNumber(row);
+                if (!block.isValid())
+                    break;
+                const int a = std::max(start - row * 16, 0), b = std::min(end - row * 16, 16);
+                auto add = [&](int left, int right) {
+                    if (right >= block.length())
+                        return;
+                    QTextEdit::ExtraSelection selection;
+                    selection.format.setBackground(palette().highlightedText());
+                    selection.format.setForeground(palette().base());
+                    selection.cursor = QTextCursor(block);
+                    selection.cursor.setPosition(block.position() + left);
+                    selection.cursor.setPosition(block.position() + right, QTextCursor::KeepAnchor);
+                    selections.append(selection);
+                };
+                add(column(a), column(b - 1) + 2);
+                add(62 + a, 62 + b);
+            }
+        }
+        setExtraSelections(selections);
+    }
+};
+QTreeWidget* fieldTree(HexView* hex) {
+    auto* tree = new QTreeWidget;
+    tree->setObjectName("protocolTree");
+    tree->setAccessibleName("Camadas e campos do pacote");
+    tree->setHeaderLabels({"Campo", "Valor"});
+    tree->setColumnWidth(0, 156);
+    tree->setUniformRowHeights(true);
+    tree->setIndentation(14);
+    tree->setAlternatingRowColors(true);
+    tree->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    tree->setContextMenuPolicy(Qt::ActionsContextMenu);
+    auto* copy = tree->addAction("Copiar valor");
+    copy->setShortcut(QKeySequence::Copy);
+    copy->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    QObject::connect(copy, &QAction::triggered, tree, [tree] {
+        if (auto* item = tree->currentItem())
+            QApplication::clipboard()->setText(item->text(item->parent() ? 1 : 0));
+    });
+    QObject::connect(tree, &QTreeWidget::currentItemChanged, hex, [hex](QTreeWidgetItem* item) {
+        if (!item)
+            return hex->mark(0, 0);
+        hex->mark(item->data(0, Qt::UserRole).toInt(), item->data(1, Qt::UserRole).toInt());
+    });
+    return tree;
+}
+void showLayers(QTreeWidget* tree, const protocols::DecodedPacket& d) {
+    for (const auto& layer : d.layers) {
+        auto* group = new QTreeWidgetItem(tree, {textOf(layer.name)});
+        group->setFirstColumnSpanned(true);
+        QFont font = group->font(0);
+        font.setBold(true);
+        group->setFont(0, font);
+        for (const auto& f : layer.fields) {
+            auto* item = new QTreeWidgetItem(group, {textOf(f.name), textOf(f.value)});
+            item->setData(0, Qt::UserRole, static_cast<int>(f.offset));
+            item->setData(1, Qt::UserRole, static_cast<int>(f.length));
+            item->setToolTip(0, item->text(0));
+            item->setToolTip(1, item->text(1));
+        }
+        group->setExpanded(&layer == &d.layers.back());
+    }
+}
+} // namespace
 QWidget* packetPage(PacketModel* model) {
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
@@ -225,30 +335,44 @@ QWidget* packetPage(PacketModel* model) {
     info->setObjectName("muted");
     info->setTextFormat(Qt::PlainText);
     details->addWidget(info);
-    auto* hex = new QPlainTextEdit;
-    hex->setObjectName("hexDump");
-    hex->setAccessibleName("Offset, hexadecimal e ASCII");
-    hex->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    hex->setLineWrapMode(QPlainTextEdit::NoWrap);
-    hex->setReadOnly(true);
-    hex->setUndoRedoEnabled(false);
-    details->addWidget(hex, 1);
+    info->setWordWrap(true);
+    info->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    auto* bottom = new QSplitter(Qt::Horizontal);
+    auto* hex = new HexView;
+    auto* tree = fieldTree(hex);
+    bottom->setChildrenCollapsible(false);
+    bottom->addWidget(tree);
+    bottom->addWidget(hex);
+    bottom->setSizes({340, 640});
+    details->addWidget(bottom, 1);
     split->addWidget(lower);
-    split->setSizes({380, 230});
-    const auto inspect = [model, view, info, hex] {
+    split->setSizes({310, 300});
+    const auto inspect = [model, view, info, hex, tree] {
+        tree->clear();
+        hex->mark(0, 0);
         const auto rows = view->selectionModel()->selectedRows();
         if (rows.isEmpty()) {
-            info->setText("Selecione um pacote para inspecionar os bytes capturados.");
+            info->setText("Selecione um pacote para inspecionar os campos e os bytes capturados.");
             hex->clear();
             return;
         }
         const auto& p = model->at(rows.first().row());
-        info->setText(QString("Pacote %1   ·   %2 de %3 bytes   ·   %4")
+        const auto* d = p.decoded();
+        auto state = d ? textOf(protocols::statusText(d->status))
+                       : QString(p.truncated() ? "Truncado" : "Completo");
+        if (d && !d->reason.empty())
+            state += " · " + textOf(d->reason);
+        if (p.truncated() && d && d->status != protocols::DecodeStatus::Truncated)
+            state += " · Truncado";
+        info->setText(QString("Pacote %1   ·   %2   ·   %3   ·   %4 de %5 B   ·   %6")
                           .arg(p.sequence)
+                          .arg(textOf(p.device), textOf(linkName(p.link)))
                           .arg(p.bytes.size())
                           .arg(p.original)
-                          .arg(p.truncated() ? "Truncado" : "Completo"));
+                          .arg(state));
         hex->setPlainText(hexDump(p.bytes));
+        if (d)
+            showLayers(tree, *d);
     };
     QObject::connect(view->selectionModel(), &QItemSelectionModel::selectionChanged, view, inspect);
     QObject::connect(model, &QAbstractItemModel::modelReset, view, inspect);
