@@ -180,17 +180,25 @@ Message receiveCommand(int fd) {
 }
 bool sendFrame(int fd, View frame, int timeoutMs) {
     require(frame.size() <= maxFrame);
-    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    using Clock = std::chrono::steady_clock;
+    const auto end =
+        timeoutMs ? Clock::now() + std::chrono::milliseconds(timeoutMs) : Clock::time_point{};
     for (;;) {
         const auto sent = send(fd, frame.data(), frame.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
         if (sent == static_cast<ssize_t>(frame.size()))
             return true;
-        if (sent >= 0 || (errno != EAGAIN && errno != EINTR))
+        if (sent < 0 && errno == EINTR) {
+            // Interrupted before transmission. Only backpressure counts as a lost packet.
+            if (timeoutMs && Clock::now() >= end)
+                throw std::runtime_error("O auxiliar não respondeu no prazo.");
+            continue;
+        }
+        if (sent >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK))
             throw std::runtime_error("Falha no canal do auxiliar.");
         if (!timeoutMs)
             return false;
         pollfd p{fd, POLLOUT, 0};
-        if (std::chrono::steady_clock::now() >= end || (poll(&p, 1, 20) < 0 && errno != EINTR))
+        if (Clock::now() >= end || (poll(&p, 1, 20) < 0 && errno != EINTR))
             throw std::runtime_error("O auxiliar não respondeu no prazo.");
     }
 }
