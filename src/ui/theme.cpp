@@ -54,7 +54,9 @@ void applyTheme(QWidget& window, Theme theme) {
     for (auto* button : window.findChildren<QPushButton*>()) {
         const auto name = button->property("symbol").toString();
         if (!name.isEmpty()) {
-            button->setIcon(makeIcon(name, button->isEnabled() ? muted : disabled, accent));
+            button->setIcon(makeIcon(
+                name, button->property("nav").toBool() && !button->isEnabled() ? disabled : muted,
+                accent));
         }
     }
 }

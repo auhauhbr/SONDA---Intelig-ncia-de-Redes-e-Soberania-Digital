@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Sonda
-Comment=Inspecione interfaces de rede locais
+Comment=Inspecione tráfego de rede local
 Exec=sonda
 Icon=sonda
 Terminal=false

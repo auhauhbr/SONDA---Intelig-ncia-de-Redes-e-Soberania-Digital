@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Sonda VERSION 0.1.0 LANGUAGES CXX)
+project(Sonda VERSION 0.2.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -74,7 +74,7 @@ target_link_libraries(sonda_ui PUBLIC sonda_capture Qt6::Widgets PRIVATE Qt6::Sv
 file(RELATIVE_PATH HELPER_RELATIVE "${CMAKE_INSTALL_FULL_BINDIR}"
     "${CMAKE_INSTALL_FULL_LIBEXECDIR}/sonda/sonda-capture")
 add_executable(sonda src/app/main.cpp)
-target_link_libraries(sonda PRIVATE sonda_storage sonda_ui)
+target_link_libraries(sonda PRIVATE sonda_storage sonda_ui PkgConfig::CAP)
 target_compile_definitions(sonda PRIVATE
     SONDA_VERSION="${PROJECT_VERSION}" SONDA_HELPER_RELATIVE="${HELPER_RELATIVE}")
 add_dependencies(sonda sonda-capture)
@@ -114,7 +114,7 @@ if(BUILD_TESTING)
     target_compile_definitions(sonda_capture_tests PRIVATE HELPER_PATH="$<TARGET_FILE:sonda-capture>")
     add_dependencies(sonda_capture_tests sonda-capture)
     target_link_libraries(sonda_capture_tests PRIVATE sonda_capture Qt6::Core GTest::gtest_main)
-    add_executable(sonda_window_tests tests/window_test.cpp)
+    add_executable(sonda_window_tests tests/window_test.cpp tests/capture_ui_test.cpp)
     target_link_libraries(sonda_window_tests PRIVATE GTest::gtest sonda_ui)
     foreach(target IN ITEMS sonda_capture_tests sonda_window_tests)
         target_compile_definitions(${target} PRIVATE FIXTURE_PATH="$<TARGET_FILE:sonda_fixture>")
@@ -122,6 +122,11 @@ if(BUILD_TESTING)
     endforeach()
     gtest_discover_tests(sonda_capture_tests)
     gtest_discover_tests(sonda_window_tests)
+
+    add_test(NAME Installation.ResolvesOnlyConfiguredHelper
+        COMMAND ${CMAKE_COMMAND} "-DGUI=$<TARGET_FILE:sonda>"
+            "-DHELPER=$<TARGET_FILE:sonda-capture>" "-DBIN_DIR=${CMAKE_INSTALL_BINDIR}"
+            "-DEXEC_DIR=${CMAKE_INSTALL_LIBEXECDIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/layout.cmake")
 
     option(SONDA_LIVE_TEST "Executar teste de captura autorizada em lo" OFF)
     add_executable(sonda_loopback EXCLUDE_FROM_ALL tests/loopback.cpp)

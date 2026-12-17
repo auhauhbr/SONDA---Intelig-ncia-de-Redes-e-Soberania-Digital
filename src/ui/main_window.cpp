@@ -1,5 +1,15 @@
 #include "ui/main_window.h"
+#include "capture/interfaces.h"
+#include "ui/monitor.h"
+#include "ui/packet_model.h"
 #include "ui/theme.h"
+#include <QCloseEvent>
+#include <QListView>
+#include <QPainter>
+#include <QScreen>
+#include <QScrollArea>
+#include <QStyledItemDelegate>
+#include <QTimer>
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -16,6 +26,40 @@
 
 namespace sonda {
 namespace {
+constexpr int groupRole = Qt::UserRole + 1;
+constexpr int supportedRole = Qt::UserRole + 2;
+class DeviceDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        auto size = QStyledItemDelegate::sizeHint(option, index);
+        size.setHeight(30 + (index.data(groupRole).isValid() ? 24 : 0));
+        return size;
+    }
+    void paint(QPainter* painter, const QStyleOptionViewItem& option,
+               const QModelIndex& index) const override {
+        auto item = option;
+        const auto group = index.data(groupRole);
+        if (group.isValid()) {
+            painter->save();
+            auto font = option.font;
+            font.setBold(true);
+            font.setPixelSize(12);
+            painter->setFont(font);
+            painter->setPen(option.palette.color(QPalette::HighlightedText));
+            painter->drawText(item.rect.adjusted(6, 3, 0, 0), Qt::AlignTop | Qt::AlignLeft,
+                              group.toString());
+            painter->restore();
+            item.rect.adjust(0, 24, 0, 0);
+        }
+        QStyledItemDelegate::paint(painter, item, index);
+    }
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
+        QStyledItemDelegate::initStyleOption(option, index);
+        if (!index.data(supportedRole).toBool())
+            option->text += "  ·  não suportada";
+    }
+};
 QLabel* label(const QString& text, const QString& role = {}) {
     auto* result = new QLabel(text);
     result->setTextFormat(Qt::PlainText);
@@ -95,10 +139,12 @@ QWidget* environment(const WindowServices& services) {
 MainWindow::MainWindow(Settings initial, WindowServices dependencies)
     : settings(std::move(initial)), services(std::move(dependencies)), pages(new QStackedWidget),
       selector(new QComboBox), table(new QTableWidget), count(label({}, "count")),
-      discoveryNotice(label({}, "notice")), storageNotice(label(services.storageError, "notice")) {
-    setWindowTitle("Sonda — Analisador de tráfego de rede");
+      discoveryNotice(label({}, "notice")), storageNotice(label(services.storageError, "notice")),
+      session(services.helperPath), packets(new PacketModel(this)), capturePage(new CapturePage),
+      summary(new Monitor(true)), captureNotice(label({}, "notice")), timer(new QTimer(this)) {
+    setWindowTitle("Sonda");
     setWindowIcon(QIcon(":/icons/sonda.svg"));
-    resize(1180, 760);
+    resize(QSize(1200, 820).boundedTo(screen()->availableSize()));
     auto* root = new QWidget;
     setCentralWidget(root);
     auto* grid = new QGridLayout(root);
@@ -111,7 +157,20 @@ MainWindow::MainWindow(Settings initial, WindowServices dependencies)
     storageNotice->setWordWrap(true);
     storageNotice->setVisible(!services.storageError.isEmpty());
     body->addWidget(storageNotice);
-    body->addWidget(pages, 1);
+    captureNotice->setWordWrap(true);
+    body->addWidget(captureNotice);
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(pages);
+    body->addWidget(scroll, 1);
+    connect(timer, &QTimer::timeout, this, &MainWindow::updateCapture);
+    timer->setInterval(100);
+    connect(capturePage->clearButton, &QPushButton::clicked, this, [this] {
+        if (session.clear()) {
+            packets->clear();
+            updateCapture();
+        }
+    });
     grid->addLayout(body, 1, 1);
     grid->setColumnStretch(1, 1);
     grid->setRowStretch(1, 1);
@@ -129,26 +188,37 @@ QWidget* MainWindow::toolbar() {
     logo->setPixmap(windowIcon().pixmap(34, 34));
     row->addWidget(logo);
     auto* brand = label("SONDA", "brand");
-    brand->setFixedWidth(142);
+    brand->setMinimumWidth(90);
+    brand->setMaximumWidth(142);
+    brand->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     row->addWidget(brand);
     row->addWidget(label("Interface", "muted"));
     selector->setObjectName("interfaceSelector");
     selector->setAccessibleName("Interface de rede");
     selector->setPlaceholderText("Selecionar interface");
-    selector->setMinimumWidth(190);
+    selector->setMinimumWidth(145);
+    auto* list = new QListView;
+    list->setMinimumWidth(290);
+    list->setItemDelegate(new DeviceDelegate(list));
+    selector->setView(list);
     selector->setMaximumWidth(320);
     selector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     connect(selector, &QComboBox::currentIndexChanged, this, &MainWindow::selectInterface);
     row->addWidget(selector, 1);
-    auto* start = button("Iniciar captura", "start");
-    auto* stop = button("Interromper", "stop");
-    for (auto* control : {start, stop}) {
-        control->setEnabled(false);
-        control->setToolTip("Captura indisponível nesta versão.");
-        row->addWidget(control);
-    }
+    startButton = button("Iniciar captura", "start");
+    stopButton = button("Interromper", "stop");
+    startButton->setAccessibleDescription("Inicia a captura passiva na interface selecionada");
+    stopButton->setAccessibleDescription("Encerra a sessão atual");
+    connect(startButton, &QPushButton::clicked, this, &MainWindow::startCapture);
+    connect(stopButton, &QPushButton::clicked, this, [this] {
+        session.stop();
+        updateCapture();
+    });
+    row->addWidget(startButton);
+    row->addWidget(stopButton);
     row->addStretch();
-    row->addWidget(label("●   Captura inativa", "status"));
+    stateLabel = label({}, "status");
+    row->addWidget(stateLabel);
     return bar;
 }
 
@@ -184,8 +254,12 @@ QWidget* MainWindow::sidebar() {
     };
     caption("MONITORAMENTO");
     add("Visão geral", "overview", overview());
-    add("Captura", "capture");
-    add("Pacotes", "packets");
+    add("Captura", "capture", capturePage);
+    add("Pacotes", "packets", packetPage(packets));
+    if (services.helperPath.empty()) {
+        side->findChild<QPushButton*>("capture")->setEnabled(false);
+        side->findChild<QPushButton*>("packets")->setEnabled(false);
+    }
     add("Conexões", "connections");
     caption("ANÁLISE");
     add("Soberania digital", "sovereignty",
@@ -204,8 +278,8 @@ QWidget* MainWindow::sidebar() {
         informationPage("Sobre o projeto", "Sonda  " + QApplication::applicationVersion(),
                         {"Analisador de tráfego de rede de código aberto para Linux, voltado à "
                          "autonomia tecnológica e à transparência da infraestrutura da Internet.",
-                         "Esta versão lista interfaces locais. A captura de pacotes ainda está "
-                         "indisponível. Use o Sonda apenas em redes e interfaces autorizadas.",
+                         "Captura passiva e inspeção local de pacotes. Use o Sonda apenas em redes "
+                         "e interfaces autorizadas.",
                          "Processamento local, sem telemetria ou cadastro.",
                          "Licença Pública Geral GNU, versão 3 (GPL-3.0-only)."}));
     return side;
@@ -213,11 +287,14 @@ QWidget* MainWindow::sidebar() {
 
 QWidget* MainWindow::overview() {
     auto* layout = page("Visão geral");
+    layout->setSpacing(8);
+    layout->addWidget(summary);
     auto* row = new QHBoxLayout;
     row->addWidget(label("Interfaces de rede", "section"));
     row->addWidget(count, 0, Qt::AlignVCenter);
     row->addStretch();
     auto* reload = button("Atualizar", "refresh");
+    refreshButton = reload;
     reload->setToolTip("Atualizar a lista de interfaces (F5)");
     reload->setShortcut(Qt::Key_F5);
     connect(reload, &QPushButton::clicked, this, &MainWindow::refresh);
@@ -226,15 +303,19 @@ QWidget* MainWindow::overview() {
     discoveryNotice->setWordWrap(true);
     layout->addWidget(discoveryNotice);
     table->setAccessibleName("Interfaces de rede");
-    table->setColumnCount(5);
-    table->setHorizontalHeaderLabels({"Interface", "Descrição", "IPv4", "IPv6", "Loopback"});
+    table->setColumnCount(6);
+    table->setHorizontalHeaderLabels(
+        {"Interface", "Descrição", "IPv4", "IPv6", "Loopback", "Categoria"});
     table->verticalHeader()->hide();
     table->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    table->setColumnWidth(1, 156);
+    table->setColumnWidth(5, 124);
+    table->setMinimumHeight(148);
+    allowRowCopy(table);
     table->horizontalHeader()->setMinimumSectionSize(100);
-    table->setColumnWidth(0, 162);
-    table->setColumnWidth(2, 148);
+    table->setColumnWidth(0, 155);
+    table->setColumnWidth(2, 142);
     table->setColumnWidth(3, 218);
     table->setColumnWidth(4, 104);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -248,7 +329,8 @@ QWidget* MainWindow::overview() {
         selector->setCurrentIndex(rows.isEmpty() ? -1 : rows.first().row());
     });
     layout->addWidget(table, 1);
-    layout->addWidget(label("Fonte local · libpcap     /     —  Informação indisponível", "muted"));
+    layout->addWidget(label(
+        "Fonte local · libpcap     /     —  Indisponível     /     Ctrl+C  Copiar linha", "muted"));
     layout->addSpacing(4);
     layout->addWidget(label("Ambiente", "section"));
     layout->addWidget(environment(services));
@@ -277,6 +359,8 @@ QWidget* MainWindow::preferences() {
 }
 
 void MainWindow::refresh() {
+    if (active(session.snapshot().state))
+        return;
     const QSignalBlocker blockSelection(selector);
     const QSignalBlocker blockTable(table);
     selector->clear();
@@ -287,17 +371,31 @@ void MainWindow::refresh() {
     try {
         const auto devices = services.discover();
         const auto fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        std::optional<InterfaceKind> last;
         for (const auto& device : devices) {
             const int row = table->rowCount();
             const auto name = QString::fromStdString(device.name);
             selector->addItem(name, QByteArray::fromStdString(device.name));
+            const auto group = QString::fromStdString(category(device.kind));
+            if (last != device.kind)
+                selector->setItemData(row, group, groupRole);
+            last = device.kind;
+            selector->setItemData(row, device.supported, supportedRole);
+            auto description = QString::fromStdString(device.description.value_or("—"));
+            if (!device.supported && !services.helperPath.empty())
+                description = "Não suportada · " + description;
+            selector->setItemData(row, (group + " · " + description).toHtmlEscaped(),
+                                  Qt::ToolTipRole);
             if (settings.interfaceName == device.name) {
                 selected = row;
             }
             table->insertRow(row);
-            const QStringList values{name, QString::fromStdString(device.description.value_or("—")),
-                                     addresses(device.ipv4), addresses(device.ipv6),
-                                     device.loopback ? "Sim" : "Não"};
+            const QStringList values{name,
+                                     description,
+                                     addresses(device.ipv4),
+                                     addresses(device.ipv6),
+                                     device.loopback ? "Sim" : "Não",
+                                     group};
             for (int column = 0; column < table->columnCount(); ++column) {
                 auto* item = new QTableWidgetItem(values.at(column));
                 item->setToolTip(values.at(column).toHtmlEscaped());
@@ -328,10 +426,18 @@ void MainWindow::refresh() {
     count->setText(QString::number(table->rowCount()));
     discoveryNotice->setText(notice);
     discoveryNotice->setVisible(!notice.isEmpty());
+    updateCapture();
 }
 
 void MainWindow::selectInterface(int row) {
     const QSignalBlocker block(table);
+    if (active(session.snapshot().state)) {
+        const QSignalBlocker guard(selector);
+        selector->setCurrentIndex(
+            selector->findData(QByteArray::fromStdString(*settings.interfaceName)));
+        table->selectRow(selector->currentIndex());
+        return;
+    }
     if (row < 0) {
         table->clearSelection();
         settings.interfaceName.reset();
@@ -341,6 +447,66 @@ void MainWindow::selectInterface(int row) {
         settings.interfaceName = selector->itemData(row).toByteArray().toStdString();
     }
     persist();
+    updateCapture();
+}
+
+void MainWindow::startCapture() {
+    if (!startButton->isEnabled() || !settings.interfaceName)
+        return;
+    if (session.start(capturePage->configuration(*settings.interfaceName)))
+        timer->start();
+    updateCapture();
+}
+
+void MainWindow::updateCapture() {
+    auto snapshot = session.snapshot();
+    if (snapshot.stats.queuedRecords) {
+        packets->append(session.take(), snapshot.config);
+        snapshot = session.snapshot();
+    }
+    const auto state = snapshot.state;
+    const bool busy = active(state);
+    const bool held =
+        packets->rowCount() > 0 || snapshot.stats.queuedRecords || snapshot.stats.totals.packets;
+    const bool selected = selector->currentIndex() >= 0;
+    const bool supported = selector->currentData(supportedRole).toBool();
+    selector->setEnabled(!busy && selector->count() > 0);
+    table->setEnabled(!busy);
+    refreshButton->setEnabled(!busy);
+    startButton->setEnabled(!services.helperPath.empty() && !busy && selected && supported &&
+                            !held);
+    stopButton->setEnabled(state == CaptureState::Starting || state == CaptureState::Running);
+    stateLabel->setText("●  " + stateText(state));
+    QStringList notices;
+    if (!snapshot.error.empty())
+        notices << QString::fromStdString(snapshot.error);
+    if (selected && !supported && !services.helperPath.empty())
+        notices << "Fonte ou enlace não suportado para captura.";
+    if (selector->currentText() == "any")
+        notices << "A interface any reúne várias interfaces e pode registrar o mesmo tráfego mais "
+                   "de uma vez.";
+    if (!busy && held)
+        notices << "Para iniciar outra captura, use Limpar sessão na seção Captura.";
+    captureNotice->setText(notices.join("  "));
+    captureNotice->setVisible(!notices.isEmpty());
+    summary->display(snapshot, *packets);
+    capturePage->display(snapshot, *packets, selector->currentText());
+    if (!busy && !snapshot.stats.queuedRecords) {
+        timer->stop();
+        if (closing)
+            close();
+    }
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    if (active(session.snapshot().state)) {
+        closing = true;
+        session.stop();
+        timer->start();
+        event->ignore();
+        return;
+    }
+    QMainWindow::closeEvent(event);
 }
 
 void MainWindow::persist() {

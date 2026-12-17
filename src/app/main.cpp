@@ -1,16 +1,36 @@
 #include "capture/discovery.h"
+#include "core/privileges.h"
 #include "storage/settings_store.h"
 #include "ui/main_window.h"
 
 #include <QApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QStandardPaths>
 #include <iostream>
-#include <unistd.h>
+#include <string_view>
+
+namespace {
+QString helperPath() {
+    const QDir bin(QCoreApplication::applicationDirPath());
+    return QDir::cleanPath(bin.absoluteFilePath(SONDA_HELPER_RELATIVE));
+}
+} // namespace
 
 int main(int argc, char* argv[]) {
-    if (geteuid() == 0) {
-        std::cerr << "Execute o Sonda como usuário comum.\n";
+    if (!sonda::regularIdentity() || !sonda::noCapabilities()) {
+        std::cerr << "Execute o Sonda como usuário comum, sem privilégios adicionais.\n";
         return 1;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--verificar-auxiliar") {
+        QCoreApplication check(argc, argv);
+        const QFileInfo helper(helperPath());
+        std::cout << helper.filePath().toStdString() << '\n';
+        if (!helper.isFile() || !helper.isExecutable()) {
+            std::cerr << "Auxiliar ausente ou sem permissão de execução para esta conta.\n";
+            return 1;
+        }
+        return 0;
     }
     QApplication app(argc, argv);
     QApplication::setApplicationName("sonda");
@@ -25,6 +45,7 @@ int main(int argc, char* argv[]) {
                                    QString::fromStdString(sonda::captureVersion()),
                                    QString::fromStdString(sonda::storageVersion()),
                                    {}};
+    services.helperPath = helperPath().toStdString();
     try {
         const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
         if (directory.isEmpty()) {
