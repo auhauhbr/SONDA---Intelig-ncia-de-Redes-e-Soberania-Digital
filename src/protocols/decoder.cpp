@@ -159,6 +159,10 @@ void Parser::linkLayer(int link, Region r) {
         field(r, "EtherType", hex(type), 2, 2);
         r = r.tail(4);
     }
+    if (type == 0x0806)
+        return arp(r);
+    if (type == 0x0800)
+        return ipv4(r);
     result.info = "EtherType " + hex(type);
     throw Issue{Unsupported, "Protocolo de enlace não suportado"};
 }
