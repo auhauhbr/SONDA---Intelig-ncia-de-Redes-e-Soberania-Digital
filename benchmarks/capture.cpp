@@ -1,4 +1,6 @@
+#include "../tests/frames.h"
 #include "capture/discovery.h"
+#include "protocols/decoder.h"
 #include "storage/settings_store.h"
 #include "ui/main_window.h"
 #include "ui/packet_model.h"
@@ -7,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QPushButton>
+#include <QTreeWidget>
 
 #include <QTableView>
 #include <QThread>
@@ -21,6 +24,37 @@ long rss() {
     rusage usage{};
     getrusage(RUSAGE_SELF, &usage);
     return usage.ru_maxrss;
+}
+void decoding() {
+    using namespace samples;
+    std::vector<std::pair<std::string, Data>> cases{{"ARP", arp()},
+                                                    {"IPv4_TCP", v4(6, tcp({2, 4, 5, 180}))},
+                                                    {"IPv4_UDP", v4(17, udp({1, 2, 3}))},
+                                                    {"IPv6_UDP", v6(17, udp())},
+                                                    {"ICMP", v4(1, {8, 0, 0, 0, 0, 1, 0, 1})},
+                                                    {"ICMPv6", v6(58, {128, 0, 0, 0, 0, 1, 0, 1})},
+                                                    {"DNS", dns(response())},
+                                                    {"malformed", dns(response(5, {0xc0, 26}))}};
+    auto vlan = cases.front().second;
+    vlan.insert(vlan.begin() + 12, {0x81, 0, 0, 1});
+    cases.emplace_back("VLAN_ARP", vlan);
+    for (std::size_t i = 0; i <= cases.size(); ++i) {
+        QElapsedTimer timer;
+        constexpr unsigned count = 50000;
+        std::size_t bytes = 0, malformed = 0;
+        timer.start();
+        for (unsigned j = 0; j < count; ++j) {
+            const auto& data = cases[i == cases.size() ? j % cases.size() : i].second;
+            auto decoded = protocols::decode(1, data, static_cast<std::uint32_t>(data.size()));
+            bytes += decoded.memory();
+            if (decoded.status == protocols::DecodeStatus::Malformed)
+                ++malformed;
+        }
+        auto ns = timer.nsecsElapsed();
+        std::cout << (i == cases.size() ? "mixed" : cases[i].first)
+                  << " pps=" << static_cast<long long>(count * 1e9 / static_cast<double>(ns))
+                  << " metadata_mean=" << bytes / count << " malformed=" << malformed << "\n";
+    }
 }
 void saturation() {
     PacketBuffer queue;
@@ -49,6 +83,7 @@ void saturation() {
 int main(int argc, char** argv) {
     if (geteuid() == 0)
         return 1;
+    decoding();
     saturation();
     QApplication app(argc, argv);
     QApplication::setStyle("Fusion");
@@ -137,6 +172,12 @@ int main(int argc, char** argv) {
     if (!model->rowCount())
         return 1;
     view->selectRow(model->rowCount() - 1);
+    if (screenshots) {
+        auto* tree = window.findChild<QTreeWidget*>("protocolTree");
+        auto* group = tree->topLevelItem(tree->topLevelItemCount() - 1);
+        if (group && group->childCount())
+            tree->setCurrentItem(group->child(0));
+    }
     grab("packets");
     button("capture")->click();
     grab("saturated");

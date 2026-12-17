@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Sonda VERSION 0.2.1 LANGUAGES CXX)
+project(Sonda VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -50,7 +50,9 @@ target_include_directories(sonda_sovereignty INTERFACE src)
 add_library(sonda_storage STATIC src/storage/settings_store.cpp)
 target_link_libraries(sonda_storage PUBLIC sonda_core PRIVATE SQLite3::SQLite3)
 
-add_library(sonda_protocols STATIC src/protocols/dns.cpp src/protocols/icmp.cpp src/protocols/transport.cpp src/protocols/ipv6.cpp src/protocols/network.cpp src/protocols/decoder.cpp)
+add_library(sonda_protocols STATIC
+    src/protocols/decoder.cpp src/protocols/network.cpp src/protocols/ipv6.cpp
+    src/protocols/transport.cpp src/protocols/icmp.cpp src/protocols/dns.cpp)
 target_link_libraries(sonda_protocols PUBLIC sonda_core PRIVATE PkgConfig::PCAP)
 
 add_library(sonda_capture STATIC
