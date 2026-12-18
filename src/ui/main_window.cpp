@@ -144,7 +144,7 @@ MainWindow::MainWindow(Settings initial, WindowServices dependencies)
       session(services.helperPath), packets(new PacketModel(this)), capturePage(new CapturePage),
       summary(new Monitor(true)), captureNotice(label({}, "notice")), timer(new QTimer(this)) {
     setWindowTitle("Sonda");
-    setWindowIcon(QIcon(":/icons/sonda.svg"));
+    setWindowIcon(QIcon(":/icons/sonda.png"));
     resize(QSize(1200, 820).boundedTo(screen()->availableSize()));
     auto* root = new QWidget;
     setCentralWidget(root);

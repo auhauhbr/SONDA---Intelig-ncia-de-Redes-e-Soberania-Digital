@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QIcon>
 #include <QStandardPaths>
 #include <iostream>
 #include <string_view>
@@ -35,6 +36,7 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     QApplication::setApplicationName("sonda");
     QApplication::setApplicationDisplayName("Sonda");
+    QApplication::setDesktopFileName("sonda");
     QApplication::setApplicationVersion(SONDA_VERSION);
     QApplication::setStyle("Fusion");
 
@@ -60,6 +62,7 @@ int main(int argc, char* argv[]) {
             "Preferências temporárias nesta sessão. " + QString::fromUtf8(error.what());
     }
     sonda::MainWindow window(std::move(settings), std::move(services));
+    QApplication::setWindowIcon(window.windowIcon());
     window.show();
     return QApplication::exec();
 }

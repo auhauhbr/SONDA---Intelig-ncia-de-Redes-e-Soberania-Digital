@@ -33,6 +33,24 @@ protected:
     }
 };
 
+TEST_F(Window, UsesOfficialIconInWindowAndToolbar) {
+    MainWindow window({}, services);
+    const QImage logo(":/icons/sonda.png");
+    ASSERT_EQ(logo.size(), QSize(512, 512));
+    EXPECT_TRUE(logo.hasAlphaChannel());
+    const auto icon = QIcon(":/icons/sonda.png").pixmap(34, 34).toImage();
+    ASSERT_FALSE(icon.isNull());
+    EXPECT_EQ(window.windowIcon().pixmap(34, 34).toImage(), icon);
+    auto* toolbar = window.findChild<QWidget*>("toolbar");
+    ASSERT_NE(toolbar, nullptr);
+    bool found = false;
+    for (auto* label : toolbar->findChildren<QLabel*>()) {
+        if (label->pixmap().toImage() == icon)
+            found = true;
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST_F(Window, DisplaysEmptyListWithoutSelectingAnything) {
     devices.clear();
     MainWindow window({}, services);

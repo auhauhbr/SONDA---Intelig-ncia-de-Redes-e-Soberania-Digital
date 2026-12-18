@@ -106,7 +106,7 @@ install(TARGETS sonda RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(TARGETS sonda-capture RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/sonda
     PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE COMPONENT capture)
 install(FILES resources/sonda.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES resources/icons/sonda.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES docs/identidade/sonda.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/sonda)
 
 if(BUILD_TESTING)

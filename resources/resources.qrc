@@ -1,7 +1,7 @@
 <RCC>
   <qresource prefix="/">
     <file>themes/sonda.qss</file>
-    <file>icons/sonda.svg</file>
+    <file alias="icons/sonda.png">../docs/identidade/sonda.png</file>
     <file>icons/overview.svg</file>
     <file>icons/capture.svg</file>
     <file>icons/packets.svg</file>
