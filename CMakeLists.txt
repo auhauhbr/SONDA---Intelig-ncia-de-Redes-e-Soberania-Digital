@@ -60,8 +60,11 @@ add_library(sonda_capture STATIC
     src/capture/source.cpp src/capture/protocol.cpp src/capture/worker.cpp)
 target_link_libraries(sonda_capture PUBLIC sonda_core PkgConfig::PCAP Threads::Threads)
 
+add_library(sonda_analysis STATIC src/analysis/filter.cpp)
+target_link_libraries(sonda_analysis PUBLIC sonda_protocols)
+
 add_library(sonda_session STATIC src/capture/session.cpp)
-target_link_libraries(sonda_session PUBLIC sonda_capture sonda_protocols)
+target_link_libraries(sonda_session PUBLIC sonda_capture sonda_analysis)
 
 add_executable(sonda-capture src/helper/main.cpp src/helper/security.cpp)
 target_compile_definitions(sonda-capture PRIVATE

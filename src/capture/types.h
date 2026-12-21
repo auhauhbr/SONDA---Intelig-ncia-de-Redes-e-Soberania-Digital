@@ -39,6 +39,7 @@ struct CaptureConfiguration {
 struct CapturedPacket {
     std::uint64_t sequence = 0;
     std::uint64_t session = 0;
+    std::uint64_t flowId = 0;
     std::string device;
     std::int64_t timestampUs = 0;
     std::uint32_t original = 0;
