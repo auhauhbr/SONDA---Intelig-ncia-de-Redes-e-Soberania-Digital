@@ -37,7 +37,7 @@ struct FlowStats {
     Volume processed, grouped;
     std::array<Volume, 258> protocols{};
     std::uint64_t created{}, expired{}, evicted{};
-    std::size_t destinations{};
+    std::size_t destinations{}, estimatedBytes{};
     bool limited{};
 };
 struct FlowSnapshot {
@@ -46,7 +46,10 @@ struct FlowSnapshot {
 };
 class FlowTable {
 public:
-    explicit FlowTable(std::size_t capacity = 4096, std::int64_t timeoutUs = 300000000);
+    // Conservative admission charge for one list entry, index key and destination.
+    static constexpr std::size_t slotBytes = 1280;
+    explicit FlowTable(std::size_t capacity = 4096, std::int64_t timeoutUs = 300000000,
+                       std::size_t budget = 5 * MiB);
     FlowTable(const FlowTable&) = delete;
     FlowTable& operator=(const FlowTable&) = delete;
     void reset(std::set<std::string> addresses = {});

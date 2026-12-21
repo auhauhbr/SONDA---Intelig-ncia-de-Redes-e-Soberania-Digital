@@ -132,3 +132,18 @@ TEST(Flows, SeparatesInterfacesInCookedCapture) {
     EXPECT_EQ(data.rows.back().forward.packets, 2U);
 }
 } // namespace
+namespace {
+using namespace sonda;
+TEST(Flows, HonorsSeparateMemoryBudget) {
+    FlowTable table(4096, 1000, FlowTable::slotBytes);
+    for (unsigned i = 1; i < 100; ++i) {
+        auto p = sample(samples::v4(17, samples::udp({}, i)));
+        table.observe(p);
+    }
+    const auto data = table.snapshot();
+    EXPECT_EQ(data.rows.size(), 1U);
+    EXPECT_LE(data.stats.estimatedBytes, FlowTable::slotBytes);
+    EXPECT_EQ(data.stats.evicted, 98U);
+    EXPECT_EQ(data.stats.grouped.packets, 99U);
+}
+} // namespace

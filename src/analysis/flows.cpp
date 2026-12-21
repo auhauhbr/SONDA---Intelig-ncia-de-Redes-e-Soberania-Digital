@@ -27,8 +27,8 @@ Zone classify(const Address& a) {
     }
     return a.scope == Scope::Local ? Zone::Private : Zone::Special;
 }
-FlowTable::FlowTable(std::size_t capacity, std::int64_t timeoutUs)
-    : limit(std::clamp<std::size_t>(capacity, 1, 4096)),
+FlowTable::FlowTable(std::size_t capacity, std::int64_t timeoutUs, std::size_t budget)
+    : limit(std::min({capacity, budget / slotBytes, std::size_t{4096}})),
       timeout(std::max<std::int64_t>(timeoutUs, 1)) {}
 void FlowTable::reset(std::set<std::string> addresses) {
     local = std::move(addresses);
@@ -72,7 +72,8 @@ void FlowTable::observe(CapturedPacket& p) {
         } else
             stats.limited = true;
     }
-    if (!t.source || !t.destination || t.source->kind == AddressKind::Hardware ||
+    stats.estimatedBytes = slotBytes * std::max(rows.size(), targets.size());
+    if (!limit || !t.source || !t.destination || t.source->kind == AddressKind::Hardware ||
         t.destination->kind == AddressKind::Hardware || protocol == 257)
         return;
     if ((protocol == 6 || protocol == 17) && (!t.sourcePort || !t.destinationPort))
@@ -110,6 +111,7 @@ void FlowTable::observe(CapturedPacket& p) {
         else if (inside(f.a.zone) && inside(f.b.zone))
             f.initial = Direction::Internal;
         rows.push_back(f);
+        stats.estimatedBytes = slotBytes * std::max(rows.size(), targets.size());
         it = index.emplace(std::move(k), std::prev(rows.end())).first;
     }
     auto& row = *it->second;
