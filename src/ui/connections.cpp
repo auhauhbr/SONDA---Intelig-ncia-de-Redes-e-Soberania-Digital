@@ -63,9 +63,9 @@ public:
         return parent.isValid() ? 0 : 8;
     }
     QVariant headerData(int col, Qt::Orientation o, int role) const override {
-        static const QStringList labels{"Protocolo",   "Extremo A",       "Extremo B",
-                                        "Início",      "Pacotes",         "Bytes",
-                                        "Duração (s)", "Última atividade"};
+        static const QStringList labels{"Protocolo",       "Extremo A",       "Extremo B",
+                                        "Sentido inicial", "Pacotes",         "Bytes",
+                                        "Duração (s)",     "Última atividade"};
         if (role == Qt::DisplayRole && o == Qt::Horizontal)
             return labels.value(col);
         return {};
@@ -146,14 +146,19 @@ QWidget* connectionsPage(CaptureSession& session, PacketModel* packets,
     auto* totals = label("section");
     auto* volume = label("muted");
     auto* distribution = label("muted");
+    totals->setToolTip("Destinos IP presentes nos registros analisados, inclusive respostas. A "
+                       "contagem é parcial se houver perdas ou mais de 4.096 destinos.");
     auto* controls = new QHBoxLayout;
     auto* search = new QLineEdit;
     search->setObjectName("flowSearch");
+    search->setMinimumHeight(32);
     search->setPlaceholderText("Pesquisar endereço ou porta");
     search->setClearButtonEnabled(true);
     auto* type = new QComboBox;
     type->addItems({"Todos os protocolos", "TCP", "UDP", "ICMP", "ICMPv6", "ARP"});
     auto* sense = new QComboBox;
+    sense->setToolTip("Sentido do primeiro pacote. A identificação é limitada em VPNs, bridges, "
+                      "contêineres e any.");
     sense->addItems({"Todos os sentidos", "Entrada", "Saída", "Local", "Interna", "Indeterminada"});
     controls->addWidget(search, 1);
     controls->addWidget(type);
@@ -175,6 +180,8 @@ QWidget* connectionsPage(CaptureSession& session, PacketModel* packets,
     header->setSortIndicator(5, Qt::DescendingOrder);
     view->setColumnWidth(1, 170);
     view->setColumnWidth(2, 170);
+    view->setColumnWidth(3, 145);
+    view->setColumnWidth(6, 125);
     view->setColumnWidth(7, 235);
     allowRowCopy(view);
     layout->addWidget(view, 1);
@@ -269,12 +276,15 @@ QWidget* connectionsPage(CaptureSession& session, PacketModel* packets,
     });
     auto* timer = new QTimer(page);
     QObject::connect(timer, &QTimer::timeout, page,
-                     [page, refresh, &session, previous = std::uint64_t{}]() mutable {
+                     [page, refresh, &session, previous = std::uint64_t{},
+                      generation = std::uint64_t{}]() mutable {
                          if (!page->isVisible())
                              return;
                          auto snap = session.snapshot();
                          auto count = snap.stats.totals.packets;
-                         if (count != previous || snap.stats.queuedRecords) {
+                         if (generation != snap.id || count != previous ||
+                             snap.stats.queuedRecords) {
+                             generation = snap.id;
                              refresh();
                              previous = snap.stats.queuedRecords ? 0 : count;
                          }
