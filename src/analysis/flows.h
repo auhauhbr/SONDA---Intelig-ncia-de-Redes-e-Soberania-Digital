@@ -29,7 +29,7 @@ struct Flow {
     Endpoint a, b;
     bool localA{}, localB{};
     Direction initial{};
-    std::int64_t first{}, last{};
+    std::int64_t first{}, last{}, touched{};
     std::uint64_t firstSequence{}, lastSequence{};
     Volume forward, reverse;
 };
@@ -47,6 +47,8 @@ struct FlowSnapshot {
 class FlowTable {
 public:
     explicit FlowTable(std::size_t capacity = 4096, std::int64_t timeoutUs = 300000000);
+    FlowTable(const FlowTable&) = delete;
+    FlowTable& operator=(const FlowTable&) = delete;
     void reset(std::set<std::string> addresses = {});
     void observe(CapturedPacket& packet);
     FlowSnapshot snapshot() const;

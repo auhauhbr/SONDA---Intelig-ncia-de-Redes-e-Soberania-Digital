@@ -43,6 +43,7 @@ private:
     void startCapture();
     void closeEvent(QCloseEvent* event) override;
 
+    std::set<std::string> localAddresses;
     Settings settings;
     WindowServices services;
     QStackedWidget* pages;

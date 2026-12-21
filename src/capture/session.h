@@ -1,5 +1,5 @@
 #pragma once
-#include "capture/types.h"
+#include "analysis/flows.h"
 #include <mutex>
 #include <thread>
 
@@ -19,7 +19,8 @@ class CaptureSession {
 public:
     explicit CaptureSession(std::string helperPath);
     ~CaptureSession();
-    bool start(const CaptureConfiguration& config);
+    bool start(const CaptureConfiguration& config, std::set<std::string> addresses = {});
+    FlowSnapshot flows() const;
     bool stop();
     bool clear();
     Snapshot snapshot() const;
@@ -31,6 +32,7 @@ private:
     mutable std::mutex mutex;
     Snapshot current;
     PacketBuffer queue;
+    FlowTable analysis;
     // Counts observed since the last authoritative report, including sequence gaps.
     Totals observed;
     std::uint64_t generation = 0;

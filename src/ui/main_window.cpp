@@ -371,6 +371,11 @@ void MainWindow::refresh() {
     bool failed = false;
     try {
         const auto devices = services.discover();
+        localAddresses.clear();
+        for (const auto& d : devices) {
+            localAddresses.insert(d.ipv4.begin(), d.ipv4.end());
+            localAddresses.insert(d.ipv6.begin(), d.ipv6.end());
+        }
         const auto fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
         std::optional<InterfaceKind> last;
         for (const auto& device : devices) {
@@ -454,7 +459,7 @@ void MainWindow::selectInterface(int row) {
 void MainWindow::startCapture() {
     if (!startButton->isEnabled() || !settings.interfaceName)
         return;
-    if (session.start(capturePage->configuration(*settings.interfaceName)))
+    if (session.start(capturePage->configuration(*settings.interfaceName), localAddresses))
         timer->start();
     updateCapture();
 }

@@ -139,12 +139,17 @@ CaptureSession::~CaptureSession() {
     if (reader.joinable())
         reader.join();
 }
-bool CaptureSession::start(const CaptureConfiguration& config) {
+FlowSnapshot CaptureSession::flows() const {
+    std::lock_guard lock(mutex);
+    return analysis.snapshot();
+}
+bool CaptureSession::start(const CaptureConfiguration& config, std::set<std::string> addresses) {
     std::lock_guard lock(mutex);
     if (active(current.state) || queue.size() || observed.packets)
         return false;
     current = {};
     observed = {};
+    analysis.reset(std::move(addresses));
     current.config = config;
     current.id = ++generation;
     current.state = CaptureState::Starting;
@@ -175,6 +180,7 @@ bool CaptureSession::clear() {
     current = {};
     observed = {};
     queue = PacketBuffer{};
+    analysis.reset();
     return true;
 }
 Snapshot CaptureSession::snapshot() const {
@@ -255,6 +261,7 @@ void CaptureSession::readSession(const std::stop_token& token, CaptureConfigurat
                 observed.transportDrops = sequence - delivered;
                 observed.original += packet->original;
                 observed.captured += packet->bytes.size();
+                analysis.observe(*packet);
                 queue.push(std::move(*packet));
             } else if (auto* report = std::get_if<ipc::Report>(&message)) {
                 const auto& totals = report->totals;

@@ -58,7 +58,7 @@ void FlowTable::observe(CapturedPacket& p) {
     stats.protocols[protocol].add(p.original);
     // Keep the expiry clock monotonic even when PCAP timestamps go backwards.
     watermark = std::max(watermark, p.timestampUs);
-    while (!rows.empty() && watermark - rows.front().last >= timeout) {
+    while (!rows.empty() && watermark - rows.front().touched >= timeout) {
         removeOldest();
         ++stats.expired;
     }
@@ -113,6 +113,7 @@ void FlowTable::observe(CapturedPacket& p) {
     auto& row = *it->second;
     rows.splice(rows.end(), rows, it->second);
     p.flowId = row.id;
+    row.touched = watermark;
     row.lastSequence = p.sequence;
     row.first = std::min(row.first, p.timestampUs);
     row.last = std::max(row.last, p.timestampUs);
