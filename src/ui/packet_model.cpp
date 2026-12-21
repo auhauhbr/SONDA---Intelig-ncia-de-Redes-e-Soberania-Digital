@@ -2,12 +2,16 @@
 #include "protocols/decoder.h"
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
 #include <QDateTime>
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
@@ -322,9 +326,94 @@ QWidget* packetPage(PacketModel* model) {
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
+    auto* heading = new QHBoxLayout;
     auto* title = new QLabel("Pacotes");
     title->setObjectName("title");
-    layout->addWidget(title);
+    heading->addWidget(title);
+    heading->addStretch();
+    auto* counts = new QLabel;
+    counts->setObjectName("packetCount");
+    heading->addWidget(counts);
+    layout->addLayout(heading);
+    auto* tools = new QHBoxLayout;
+    tools->setObjectName("packetTools");
+    auto* edit = new QComboBox;
+    edit->setObjectName("displayFilter");
+    edit->setAccessibleName("Filtro de exibição");
+    edit->setEditable(true);
+    edit->setCompleter(nullptr);
+    edit->setInsertPolicy(QComboBox::NoInsert);
+    edit->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    edit->lineEdit()->setPlaceholderText("tcp && ip.addr == 192.0.2.0/24");
+    auto* apply = new QPushButton("Aplicar");
+    apply->setObjectName("applyFilter");
+    auto* clear = new QPushButton("Limpar");
+    auto* help = new QPushButton("?");
+    help->setAccessibleName("Ajuda dos filtros");
+    help->setToolTip("Sintaxe e exemplos");
+    auto* feedback = new QLabel("Sem filtro");
+    feedback->setTextFormat(Qt::PlainText);
+    feedback->setObjectName("filterStatus");
+    feedback->setWordWrap(true);
+    tools->addWidget(edit, 1);
+    tools->addWidget(apply);
+    tools->addWidget(clear);
+    tools->addWidget(help);
+    layout->addLayout(tools);
+    layout->addWidget(feedback);
+    auto count = [model, counts] {
+        counts->setText(
+            QString("%1 exibidos de %2 retidos").arg(model->rowCount()).arg(model->retained()));
+    };
+    count();
+    QObject::connect(model, &PacketModel::countsChanged, counts, count);
+    QObject::connect(model, &PacketModel::cleared, edit, [edit, feedback] {
+        edit->clear();
+        edit->clearEditText();
+        feedback->setText("Sem filtro");
+    });
+    auto submit = [edit, model, feedback] {
+        auto text = edit->currentText().trimmed();
+        try {
+            model->apply(text);
+            if (!text.isEmpty()) {
+                int previous = edit->findText(text);
+                if (previous >= 0)
+                    edit->removeItem(previous);
+                edit->insertItem(0, text);
+                if (edit->count() > 12)
+                    edit->removeItem(12);
+                edit->setCurrentIndex(0);
+            }
+            feedback->setText(text.isEmpty() ? "Sem filtro" : "Filtro válido · aplicado");
+        } catch (const std::invalid_argument& error) {
+            feedback->setText(QString("Filtro inválido · %1 O filtro anterior continua em vigor.")
+                                  .arg(QString::fromUtf8(error.what())));
+        }
+    };
+    QObject::connect(apply, &QPushButton::clicked, page, submit);
+    QObject::connect(edit->lineEdit(), &QLineEdit::returnPressed, page, submit);
+    QObject::connect(edit, &QComboBox::activated, page, submit);
+    QObject::connect(edit->lineEdit(), &QLineEdit::textEdited, feedback, [feedback] {
+        feedback->setText("Alteração pendente · pressione Enter para aplicar");
+    });
+    QObject::connect(clear, &QPushButton::clicked, page, [edit, submit] {
+        edit->setCurrentIndex(-1);
+        edit->clearEditText();
+        submit();
+    });
+    QObject::connect(help, &QPushButton::clicked, page, [page] {
+        QMessageBox::information(
+            page, "Filtros de exibição",
+            R"(Combine com !, &&, || e parênteses. Compare com ==, !=, <, <=, > e >=.
+tcp && ip.src == 192.0.2.1
+ip.addr == 2001:db8::/32 || icmp
+udp.dstport == 53 && frame.len > 100
+dns.qname contains "example.org"
+decode.status == truncated
+
+Use ip.src, ip.dst ou ip.addr. Portas TCP e UDP aceitam srcport, dstport e port. frame.len é o tamanho original e frame.caplen é o capturado. Campos ausentes não satisfazem comparações. O filtro afeta apenas a exibição.)");
+    });
     auto* split = new QSplitter(Qt::Vertical);
     split->setChildrenCollapsible(false);
     layout->addWidget(split, 1);
@@ -332,7 +421,7 @@ QWidget* packetPage(PacketModel* model) {
     view->setObjectName("packetTable");
     view->setAccessibleName("Pacotes retidos");
     view->setModel(model);
-    view->setSelectionMode(QAbstractItemView::SingleSelection);
+    view->setSelectionMode(QAbstractItemView::ExtendedSelection);
     view->setSelectionBehavior(QAbstractItemView::SelectRows);
     view->verticalHeader()->hide();
     view->verticalHeader()->setDefaultSectionSize(29);
@@ -343,16 +432,49 @@ QWidget* packetPage(PacketModel* model) {
     view->setWordWrap(false);
     view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     view->setContextMenuPolicy(Qt::CustomContextMenu);
-    QObject::connect(view, &QWidget::customContextMenuRequested, view, [view](QPoint pos) {
-        auto index = view->indexAt(pos);
-        if (!index.isValid())
-            return;
-        const auto text = index.data().toString();
-        QMenu menu(view);
-        auto* copy = menu.addAction("Copiar valor");
-        if (menu.exec(view->viewport()->mapToGlobal(pos)) == copy)
-            QApplication::clipboard()->setText(text);
-    });
+    QObject::connect(
+        view, &QWidget::customContextMenuRequested, view, [view, model, edit, submit](QPoint pos) {
+            auto index = view->indexAt(pos);
+            if (!index.isValid())
+                return;
+            const auto text = index.data().toString();
+            QMenu menu(view);
+            auto* copy = menu.addAction("Copiar valor");
+            auto offer = [&](const QString& expression) {
+                auto* action = menu.addAction("Filtrar por " + expression);
+                QObject::connect(action, &QAction::triggered, edit, [edit, submit, expression] {
+                    edit->setEditText(expression);
+                    submit();
+                });
+            };
+            if (auto* d = model->at(index.row()).decoded()) {
+                const auto& t = d->traffic;
+                for (auto& layer : d->layers) {
+                    auto name = textOf(layer.name).toLower();
+                    if (name.startsWith("ethernet"))
+                        name = "eth";
+                    if (name.startsWith("linux "))
+                        name.remove(0, 6);
+                    if (QStringList{"tcp", "udp", "icmp", "icmpv6", "ipv4", "ipv6", "dns", "eth",
+                                    "arp", "vlan", "sll", "sll2", "loopback"}
+                            .contains(name))
+                        offer(name);
+                }
+                if (t.ipProtocol) {
+                    for (auto* a : {&t.source, &t.destination})
+                        if (*a && (*a)->kind != protocols::AddressKind::Hardware)
+                            offer("ip.addr == " + textOf((*a)->text));
+                    if (*t.ipProtocol == 6 || *t.ipProtocol == 17)
+                        for (auto port : {t.sourcePort, t.destinationPort})
+                            if (port)
+                                offer(QString(*t.ipProtocol == 6 ? "tcp.port == %1"
+                                                                 : "udp.port == %1")
+                                          .arg(*port));
+                }
+            }
+            if (menu.exec(view->viewport()->mapToGlobal(pos)) == copy)
+                QApplication::clipboard()->setText(text);
+        });
     const int widths[] = {92, 150, 130, 130, 94, 116, 185};
     for (int i = 0; i < 7; ++i)
         view->setColumnWidth(i, widths[i]);
