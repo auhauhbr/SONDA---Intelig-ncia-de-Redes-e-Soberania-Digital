@@ -125,7 +125,7 @@ if(BUILD_TESTING)
 
     add_executable(sonda_fixture tests/fixture_worker.cpp)
     target_link_libraries(sonda_fixture PRIVATE sonda_capture Qt6::Core)
-    add_executable(sonda_capture_tests tests/capture_test.cpp tests/security_test.cpp)
+    add_executable(sonda_capture_tests tests/capture_test.cpp tests/security_test.cpp tests/analysis_test.cpp)
     target_compile_definitions(sonda_capture_tests PRIVATE HELPER_PATH="$<TARGET_FILE:sonda-capture>")
     add_dependencies(sonda_capture_tests sonda-capture)
     target_link_libraries(sonda_capture_tests PRIVATE sonda_session Qt6::Core GTest::gtest_main)
