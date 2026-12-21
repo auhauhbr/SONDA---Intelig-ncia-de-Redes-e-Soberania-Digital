@@ -227,6 +227,16 @@ int main(int argc, char** argv) {
     grab("packets");
     button("capture")->click();
     grab("saturated");
+    if (screenshots) {
+        button("connections")->click();
+        for (int i = 0; i < 850; ++i) {
+            app.processEvents();
+            QThread::msleep(1);
+        }
+        window.findChild<QTableView*>("flowTable")->selectRow(0);
+        grab("flows");
+        button("capture")->click();
+    }
     run.restart();
     button("stop")->click();
     waitFor("Encerrada");
