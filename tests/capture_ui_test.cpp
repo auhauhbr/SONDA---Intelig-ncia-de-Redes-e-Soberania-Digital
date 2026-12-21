@@ -1,4 +1,6 @@
+#include "capture/export.h"
 #include "capture/session.h"
+#include "capture/source.h"
 #include "frames.h"
 #include "protocols/decoder.h"
 #include "ui/main_window.h"
@@ -11,6 +13,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTableView>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QThread>
 #include <QTreeWidget>
@@ -279,5 +282,80 @@ TEST(PacketInspector, ShowsMalformedRecordWithoutLosingValidRows) {
     EXPECT_TRUE(model.index(0, 6).data().toString().contains("Malformado"));
     EXPECT_EQ(model.index(1, 4).data().toString(), "ARP");
     EXPECT_EQ(model.memory(), bad.cost() + good.cost());
+}
+} // namespace
+namespace {
+using namespace sonda;
+TEST(PacketFilter, PreservesGlobalRetentionAndExportsSelectedRows) {
+    PacketModel model;
+    auto frame = [](Bytes data, unsigned i) {
+        CapturedPacket p;
+        p.link = 1;
+        p.sequence = i;
+        p.bytes = std::move(data);
+        p.original = static_cast<std::uint32_t>(p.bytes.size());
+        p.interpret();
+        return p;
+    };
+    auto a = frame(samples::dns(samples::query()), 1), b = frame(samples::v4(6, samples::tcp()), 2),
+         c = frame(samples::dns(samples::response()), 3);
+    CaptureConfiguration config{"lo"};
+    config.records = 3;
+    model.append({a, b}, config);
+    auto memory = model.memory();
+    model.apply("dns");
+    EXPECT_EQ(model.memory(), memory);
+    ASSERT_EQ(model.rowCount(), 1);
+    model.append({c}, config);
+    EXPECT_EQ(model.retained(), 3);
+    ASSERT_EQ(model.rowCount(), 2);
+    EXPECT_THROW(model.apply("not_valid"), std::invalid_argument);
+    EXPECT_EQ(model.subset(ExportScope::All).size(), 3U);
+    EXPECT_EQ(model.subset(ExportScope::Visible).size(), 2U);
+    auto selected = model.subset(ExportScope::Selected, {model.index(1, 0)});
+    ASSERT_EQ(selected.size(), 1U);
+    QTemporaryDir dir;
+    auto path = dir.filePath("selection.pcap").toStdString();
+    exportPcap(path, selected);
+    auto source = PacketSource::offline(path);
+    CapturedPacket read;
+    EXPECT_EQ(source.next(read), PacketSource::Result::Packet);
+    EXPECT_EQ(read.bytes, c.bytes);
+    EXPECT_EQ(source.next(read), PacketSource::Result::End);
+    model.append({b}, config);
+    ASSERT_EQ(model.rowCount(), 1);
+    EXPECT_EQ(model.at(0).sequence, 3U);
+    model.apply("");
+    EXPECT_EQ(model.rowCount(), 3);
+    EXPECT_EQ(model.evicted(), 1U);
+}
+TEST_F(DesktopSession, ImportsAndOpensMatchingFlowDespiteEviction) {
+    QTemporaryDir dir;
+    auto path = dir.filePath("flows.pcap");
+    CapturedPacket p;
+    p.link = 1;
+    p.bytes = samples::dns(samples::query());
+    p.original = static_cast<std::uint32_t>(p.bytes.size());
+    std::vector<const CapturedPacket*> batch(11000, &p);
+    exportPcap(path.toStdString(), batch);
+    button("packets")->click();
+    ASSERT_TRUE(window.openPcap(path));
+    EXPECT_FALSE(button("openPcap")->isEnabled());
+    auto* filter = window.findChild<QComboBox*>("displayFilter");
+    filter->setEditText("tcp");
+    button("applyFilter")->click();
+    ASSERT_TRUE(waitFor("PCAP importado"));
+    auto* table = window.findChild<QTableView*>("packetTable");
+    EXPECT_EQ(table->model()->rowCount(), 0);
+    button("connections")->click();
+    ASSERT_TRUE(waitFor("11000 pacotes analisados"));
+    auto* flows = window.findChild<QTableView*>("flowTable");
+    ASSERT_EQ(flows->model()->rowCount(), 1);
+    flows->selectRow(0);
+    ASSERT_TRUE(waitFor("inspeção parcial"));
+    button("flowPackets")->click();
+    EXPECT_EQ(filter->currentText(), "flow.id == 1");
+    EXPECT_GT(table->model()->rowCount(), 0);
+    EXPECT_LT(table->model()->rowCount(), 11000);
 }
 } // namespace
