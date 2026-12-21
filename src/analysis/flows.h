@@ -6,9 +6,17 @@
 #include <map>
 #include <set>
 namespace sonda {
-enum class Zone { Unknown, Private, PublicCandidate, Loopback, LinkLocal, Multicast, Special };
+enum class Zone : std::uint8_t {
+    Unknown,
+    Private,
+    PublicCandidate,
+    Loopback,
+    LinkLocal,
+    Multicast,
+    Special
+};
 Zone classify(const protocols::Address& address);
-enum class Direction { Unknown, Incoming, Outgoing, Local, Internal };
+enum class Direction : std::uint8_t { Unknown, Incoming, Outgoing, Local, Internal };
 struct Volume {
     std::uint64_t packets{}, bytes{};
     void add(std::uint32_t size) {

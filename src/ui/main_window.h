@@ -17,7 +17,7 @@ class QCloseEvent;
 
 namespace sonda {
 class PacketModel;
-enum class ExportScope;
+enum class ExportScope : std::uint8_t;
 class CapturePage;
 class Monitor;
 struct WindowServices {

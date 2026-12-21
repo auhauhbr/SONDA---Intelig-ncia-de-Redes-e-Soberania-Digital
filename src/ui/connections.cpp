@@ -129,7 +129,7 @@ public:
 };
 } // namespace
 QWidget* connectionsPage(CaptureSession& session, PacketModel* packets,
-                         std::function<void(QString)> inspect) {
+                         const std::function<void(QString)>& inspect) {
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);

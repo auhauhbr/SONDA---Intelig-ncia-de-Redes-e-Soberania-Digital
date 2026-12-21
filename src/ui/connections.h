@@ -5,5 +5,5 @@ namespace sonda {
 class CaptureSession;
 class PacketModel;
 QWidget* connectionsPage(CaptureSession& session, PacketModel* packets,
-                         std::function<void(QString)> inspect);
+                         const std::function<void(QString)>& inspect);
 } // namespace sonda

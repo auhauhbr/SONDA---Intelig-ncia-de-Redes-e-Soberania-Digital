@@ -4,7 +4,7 @@
 
 class QTableView;
 namespace sonda {
-enum class ExportScope { All, Visible, Selected };
+enum class ExportScope : std::uint8_t { All, Visible, Selected };
 class PacketModel final : public QAbstractTableModel {
     Q_OBJECT
 public:

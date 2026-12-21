@@ -32,7 +32,7 @@ template <class T> bool compare(T a, Text op, T b) {
         return a < b;
     return op == "<=" ? a <= b : a >= b;
 }
-enum class Side { Either, Source, Destination };
+enum class Side : std::uint8_t { Either, Source, Destination };
 template <class T, class Match>
 bool sides(Side side, const std::optional<T>& a, const std::optional<T>& b, bool negative,
            Match match) {
@@ -102,7 +102,7 @@ class Compiler {
                           "icmpv6", "loopback", "sll", "sll2"}) {
             if (name == field) {
                 if (field.starts_with("sll"))
-                    field = "linux " + field;
+                    field.insert(0, "linux ");
                 return [field](Packet p) { return has(p, field); };
             }
         }
