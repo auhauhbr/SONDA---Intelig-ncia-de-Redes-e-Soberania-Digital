@@ -61,10 +61,15 @@ PacketSource PacketSource::offline(const std::string& path) {
         throw std::runtime_error(
             "Formato inválido. Use PCAP clássico em microssegundos, sem PCAPNG.");
     char err[PCAP_ERRBUF_SIZE]{};
-    PacketSource source(pcap_fopen_offline(file.get(), err));
-    if (!source.handle)
+    // Ownership passes to pcap_close on success only.
+    auto* stream = file.release();
+    PacketSource source(pcap_fopen_offline(stream, err));
+    if (!source.handle) {
+        fclose(stream);
         throw std::runtime_error("Cabeçalho PCAP inválido.");
-    file.release();
+    }
+    // libpcap retains stream until the handle deleter invokes pcap_close.
+    // NOLINTNEXTLINE(clang-analyzer-unix.Stream)
     if (source.link() < 0 || (pcap_is_swapped(source.handle.get()) && source.link() == DLT_NULL))
         throw std::runtime_error("Enlace incompatível com a ordem dos bytes.");
     source.size = static_cast<std::uint64_t>(st.st_size);

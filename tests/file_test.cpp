@@ -2,6 +2,7 @@
 #include "capture/session.h"
 #include "capture/source.h"
 #include "frames.h"
+#include <QDir>
 #include <QTemporaryDir>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -91,5 +92,27 @@ TEST_F(FileSession, RejectsMixedLinksWithoutDamagingDestination) {
     CapturedPacket record;
     ASSERT_EQ(read.next(record), PacketSource::Result::Packet);
     EXPECT_EQ(record.bytes, p.bytes);
+}
+} // namespace
+namespace {
+TEST_F(FileSession, ReleasesFileDescriptorOnSuccessAndInvalidHeader) {
+    write(1);
+    const QDir descriptors("/proc/self/fd");
+    auto openCount = [&] {
+        return descriptors.entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size();
+    };
+    auto baseline = openCount();
+    {
+        auto file = PacketSource::offline(path);
+        EXPECT_EQ(openCount(), baseline + 1);
+    }
+    EXPECT_EQ(openCount(), baseline);
+    std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+    file.seekp(4);
+    file.put(0);
+    file.put(0);
+    file.close();
+    EXPECT_THROW(PacketSource::offline(path), std::runtime_error);
+    EXPECT_EQ(openCount(), baseline);
 }
 } // namespace
