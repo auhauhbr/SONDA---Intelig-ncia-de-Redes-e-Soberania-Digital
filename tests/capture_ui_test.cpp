@@ -359,3 +359,39 @@ TEST_F(DesktopSession, ImportsAndOpensMatchingFlowDespiteEviction) {
     EXPECT_LT(table->model()->rowCount(), 11000);
 }
 } // namespace
+namespace {
+TEST(LiveDisplay, FiltersWhileRecordsArriveAndKeepsLastValidFilter) {
+    WindowServices services{
+        [] { return Interfaces{{"traffic", {}, {}, {}, false, InterfaceKind::Virtual, true}}; },
+        {},
+        {},
+        {},
+        {},
+        FIXTURE_PATH};
+    MainWindow window({}, services);
+    window.show();
+    auto button = [&](const char* name) { return window.findChild<QPushButton*>(name); };
+    auto* field = window.findChild<QComboBox*>("displayFilter");
+    auto* view = window.findChild<QTableView*>("packetTable");
+    auto* model = static_cast<PacketModel*>(view->model());
+    window.findChild<QComboBox*>("interfaceSelector")->setCurrentIndex(0);
+    button("packets")->click();
+    button("start")->click();
+    field->setEditText("tcp");
+    button("applyFilter")->click();
+    QElapsedTimer time;
+    time.start();
+    while (!model->rowCount() && time.elapsed() < 5000) {
+        QApplication::processEvents();
+        QThread::msleep(5);
+    }
+    ASSERT_GT(model->rowCount(), 0);
+    EXPECT_LT(model->rowCount(), model->retained());
+    field->setEditText("udp &&");
+    button("applyFilter")->click();
+    EXPECT_TRUE(window.findChild<QLabel*>("filterStatus")->text().contains("inválido"));
+    for (int row = 0; row < model->rowCount(); ++row)
+        EXPECT_EQ(model->index(row, 4).data().toString(), "TCP");
+    button("stop")->click();
+}
+} // namespace
