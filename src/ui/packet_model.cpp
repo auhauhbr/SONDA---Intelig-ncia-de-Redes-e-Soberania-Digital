@@ -110,6 +110,23 @@ QVariant PacketModel::data(const QModelIndex& index, int role) const {
         return {};
     }
 }
+std::vector<const CapturedPacket*> PacketModel::subset(ExportScope scope,
+                                                       const QModelIndexList& selected) const {
+    std::vector<const CapturedPacket*> rows;
+    if (scope == ExportScope::All) {
+        for (const auto& p : entries)
+            rows.push_back(&p);
+    } else if (scope == ExportScope::Visible) {
+        for (int i = 0; i < rowCount(); ++i)
+            rows.push_back(&at(i));
+    } else {
+        for (auto& index : selected)
+            if (index.model() == this && index.isValid() && index.row() < rowCount())
+                rows.push_back(&at(index.row()));
+        std::ranges::sort(rows, {}, &CapturedPacket::sequence);
+    }
+    return rows;
+}
 void PacketModel::apply(const QString& expression) {
     auto predicate = compileFilter(expression.toStdString());
     std::deque<std::size_t> selected;
@@ -338,6 +355,9 @@ QWidget* packetPage(PacketModel* model) {
     openFile->setObjectName("openPcap");
     openFile->setShortcut(QKeySequence::Open);
     heading->addWidget(openFile);
+    auto* save = new QPushButton("Exportar PCAP");
+    save->setObjectName("savePcap");
+    heading->addWidget(save);
     layout->addLayout(heading);
     auto* tools = new QHBoxLayout;
     tools->setObjectName("packetTools");

@@ -4,6 +4,7 @@
 
 class QTableView;
 namespace sonda {
+enum class ExportScope { All, Visible, Selected };
 class PacketModel final : public QAbstractTableModel {
     Q_OBJECT
 public:
@@ -28,6 +29,8 @@ public:
     const auto& records() const {
         return entries;
     }
+    std::vector<const CapturedPacket*> subset(ExportScope scope,
+                                              const QModelIndexList& selected = {}) const;
     void apply(const QString& expression);
 signals:
     void countsChanged();

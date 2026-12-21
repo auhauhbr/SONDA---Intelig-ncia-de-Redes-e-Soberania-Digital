@@ -1,11 +1,15 @@
 #include "ui/main_window.h"
+#include "capture/export.h"
 #include "capture/interfaces.h"
 #include "ui/connections.h"
 #include "ui/monitor.h"
 #include "ui/packet_model.h"
 #include "ui/theme.h"
 #include <QCloseEvent>
+#include <QFileInfo>
 #include <QListView>
+#include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QScreen>
 #include <QScrollArea>
@@ -168,6 +172,12 @@ MainWindow::MainWindow(Settings initial, WindowServices dependencies)
     body->addWidget(scroll, 1);
     connect(timer, &QTimer::timeout, this, &MainWindow::updateCapture);
     timer->setInterval(100);
+    saveButton = pages->findChild<QPushButton*>("savePcap");
+    auto* menu = new QMenu(saveButton);
+    saveButton->setMenu(menu);
+    menu->addAction("Todos os retidos", this, [this] { savePackets(ExportScope::All); });
+    menu->addAction("Visíveis pelo filtro", this, [this] { savePackets(ExportScope::Visible); });
+    menu->addAction("Linhas selecionadas", this, [this] { savePackets(ExportScope::Selected); });
     openButton = pages->findChild<QPushButton*>("openPcap");
     connect(openButton, &QPushButton::clicked, this, [this] {
         auto path = QFileDialog::getOpenFileName(this, "Abrir PCAP clássico", {},
@@ -474,6 +484,48 @@ void MainWindow::selectInterface(int row) {
     updateCapture();
 }
 
+void MainWindow::savePackets(ExportScope scope) {
+    if (!saveButton->isEnabled())
+        return;
+    auto* tableView = pages->findChild<QTableView*>("packetTable");
+    auto rows = packets->subset(scope, tableView->selectionModel()->selectedRows());
+    if (rows.empty()) {
+        QMessageBox::information(this, "Exportar PCAP", "Nenhum pacote nesse conjunto.");
+        return;
+    }
+    const auto snap = session.snapshot();
+    const bool partial = rows.size() < snap.stats.totals.packets || snap.cancelled ||
+                         snap.state == CaptureState::Error;
+    auto prompt = QString("%1 de %2 pacotes observados. %3O arquivo incluirá os bytes capturados, "
+                          "que podem conter informações privadas. Continuar?")
+                      .arg(rows.size())
+                      .arg(snap.stats.totals.packets)
+                      .arg(partial ? "Exportação parcial. " : "");
+    if (QMessageBox::question(this, "Exportar PCAP", prompt, QMessageBox::Yes | QMessageBox::No,
+                              QMessageBox::No) != QMessageBox::Yes)
+        return;
+    auto path = QFileDialog::getSaveFileName(this, "Salvar PCAP", {}, "PCAP clássico (*.pcap)",
+                                             nullptr, QFileDialog::DontConfirmOverwrite);
+    if (path.isEmpty())
+        return;
+    if (!path.endsWith(".pcap", Qt::CaseInsensitive))
+        path += ".pcap";
+    bool replace = QFileInfo::exists(path);
+    if (replace && QMessageBox::question(
+                       this, "Substituir arquivo", "O arquivo já existe. Substituir seu conteúdo?",
+                       QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+    // Only a drained terminal session can be exported. Prevent clearing the
+    // records while the background writer holds references to them.
+    try {
+        writer = std::async(std::launch::async, [path = path.toStdString(), rows = std::move(rows),
+                                                 replace] { exportPcap(path, rows, replace); });
+        timer->start(100);
+        updateCapture();
+    } catch (const std::exception&) {
+        QMessageBox::warning(this, "Exportar PCAP", "Não foi possível iniciar a gravação.");
+    }
+}
 bool MainWindow::openPcap(const QString& path) {
     if (!openButton->isEnabled() ||
         !session.openFile(path.toStdString(), capturePage->configuration("PCAP")))
@@ -509,6 +561,10 @@ void MainWindow::updateCapture() {
                             !held);
     stopButton->setEnabled(state == CaptureState::Starting || state == CaptureState::Running);
     openButton->setEnabled(!busy && !held);
+    saveButton->setEnabled(!busy && !snapshot.stats.queuedRecords && packets->retained() &&
+                           !writer.valid());
+    saveButton->setToolTip(
+        "Interrompa a sessão e aguarde a exibição dos últimos registros antes de exportar.");
     stopButton->setText(snapshot.offline && busy ? "Cancelar" : "Interromper");
     const auto mode = state == CaptureState::Running ? "running"
                       : state == CaptureState::Error ? "error"
@@ -544,6 +600,21 @@ void MainWindow::updateCapture() {
     captureNotice->setVisible(!notices.isEmpty());
     summary->display(snapshot, *packets);
     capturePage->display(snapshot, *packets, selector->currentText());
+    if (writer.valid()) {
+        capturePage->clearButton->setEnabled(false);
+        stateLabel->setText("Exportando PCAP");
+        if (writer.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        try {
+            writer.get();
+            if (!closing)
+                QMessageBox::information(this, "Exportar PCAP", "Arquivo salvo.");
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, "Falha na exportação", QString::fromUtf8(error.what()));
+        }
+        updateCapture();
+        return;
+    }
     if (!busy && !snapshot.stats.queuedRecords) {
         timer->stop();
         if (closing)
@@ -552,7 +623,7 @@ void MainWindow::updateCapture() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (active(session.snapshot().state)) {
+    if (writer.valid() || active(session.snapshot().state)) {
         closing = true;
         session.stop();
         timer->start();

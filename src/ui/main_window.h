@@ -5,6 +5,7 @@
 #include "core/settings.h"
 #include <QMainWindow>
 #include <functional>
+#include <future>
 
 class QComboBox;
 class QLabel;
@@ -16,6 +17,7 @@ class QCloseEvent;
 
 namespace sonda {
 class PacketModel;
+enum class ExportScope;
 class CapturePage;
 class Monitor;
 struct WindowServices {
@@ -42,6 +44,7 @@ private:
     void persist();
     void updateCapture();
     void startCapture();
+    void savePackets(ExportScope scope);
     void closeEvent(QCloseEvent* event) override;
 
     std::set<std::string> localAddresses;
@@ -57,9 +60,10 @@ private:
     PacketModel* packets;
     CapturePage* capturePage;
     Monitor* summary;
-    QPushButton *openButton, *startButton, *stopButton, *refreshButton;
+    QPushButton *openButton, *saveButton, *startButton, *stopButton, *refreshButton;
     QLabel *stateLabel, *captureNotice;
     QTimer* timer;
+    std::future<void> writer;
     bool closing = false;
 };
 } // namespace sonda
