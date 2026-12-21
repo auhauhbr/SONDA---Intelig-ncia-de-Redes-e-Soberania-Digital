@@ -79,7 +79,7 @@ target_link_libraries(sonda-capture PRIVATE sonda_capture PkgConfig::CAP)
 add_library(sonda_ui OBJECT
     src/ui/monitor.cpp src/ui/packet_model.cpp src/ui/main_window.cpp
     src/ui/theme.cpp resources/resources.qrc)
-set_target_properties(sonda_ui PROPERTIES AUTORCC ON)
+set_target_properties(sonda_ui PROPERTIES AUTORCC ON AUTOMOC ON)
 target_link_libraries(sonda_ui PUBLIC sonda_session Qt6::Widgets PRIVATE Qt6::Svg)
 
 file(RELATIVE_PATH HELPER_RELATIVE "${CMAKE_INSTALL_FULL_BINDIR}"

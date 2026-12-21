@@ -19,13 +19,13 @@
 
 namespace sonda {
 int PacketModel::rowCount(const QModelIndex& parent) const {
-    return parent.isValid() ? 0 : static_cast<int>(entries.size());
+    return parent.isValid() ? 0 : static_cast<int>(visible.size());
 }
 int PacketModel::columnCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : 7;
 }
 const CapturedPacket& PacketModel::at(int row) const {
-    return entries.at(static_cast<std::size_t>(row));
+    return entries.at(visible.at(static_cast<std::size_t>(row)) - base);
 }
 namespace {
 QString textOf(std::string_view text) {
@@ -106,12 +106,29 @@ QVariant PacketModel::data(const QModelIndex& index, int role) const {
         return {};
     }
 }
+void PacketModel::apply(const QString& expression) {
+    auto predicate = compileFilter(expression.toStdString());
+    std::deque<std::size_t> selected;
+    for (std::size_t i = 0; i < entries.size(); ++i)
+        if (!predicate || predicate(entries[i]))
+            selected.push_back(base + i);
+    beginResetModel();
+    filter = std::move(predicate);
+    visible.swap(selected);
+    endResetModel();
+    emit countsChanged();
+}
 void PacketModel::clear() {
     beginResetModel();
     entries.clear();
+    visible.clear();
+    base = 0;
+    filter = {};
     used = 0;
     removed = 0;
     endResetModel();
+    emit cleared();
+    emit countsChanged();
 }
 void PacketModel::append(std::deque<CapturedPacket> batch, const CaptureConfiguration& config) {
     if (batch.empty())
@@ -129,20 +146,33 @@ void PacketModel::append(std::deque<CapturedPacket> batch, const CaptureConfigur
                                       used - freed + added > config.memory))
         freed += entries[count++].cost();
     if (count) {
-        beginRemoveRows({}, 0, static_cast<int>(count) - 1);
+        const auto hidden =
+            std::lower_bound(visible.begin(), visible.end(), base + count) - visible.begin();
+        if (hidden)
+            beginRemoveRows({}, 0, static_cast<int>(hidden) - 1);
+        visible.erase(visible.begin(), visible.begin() + hidden);
+        base += count;
         for (std::size_t i = 0; i < count; ++i)
             entries.pop_front();
         removed += count;
         used -= freed;
-        endRemoveRows();
+        if (hidden)
+            endRemoveRows();
     }
-    if (batch.empty())
-        return;
-    beginInsertRows({}, rowCount(), rowCount() + static_cast<int>(batch.size()) - 1);
-    for (auto& packet : batch)
+    std::vector<std::size_t> accepted;
+    accepted.reserve(batch.size());
+    for (auto& packet : batch) {
+        if (!filter || filter(packet))
+            accepted.push_back(base + entries.size());
         entries.push_back(std::move(packet));
+    }
     used += added;
-    endInsertRows();
+    if (!accepted.empty()) {
+        beginInsertRows({}, rowCount(), rowCount() + static_cast<int>(accepted.size()) - 1);
+        visible.insert(visible.end(), accepted.begin(), accepted.end());
+        endInsertRows();
+    }
+    emit countsChanged();
 }
 
 QString hexDump(View bytes) {

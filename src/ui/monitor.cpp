@@ -168,7 +168,7 @@ void Monitor::display(const Snapshot& s, const PacketModel& packets) {
                                 : "Descartes")
                        .arg(t.kernelDrops ? QString::number(*t.kernelDrops) : "—")
                        .arg(measured ? QString::number(internal) : "—")
-                       .arg(s.link >= 0 ? QString::number(packets.rowCount()) : "—"));
+                       .arg(s.link >= 0 ? QString::number(packets.retained()) : "—"));
     plot->sample(s);
 }
 
@@ -271,7 +271,7 @@ void CapturePage::display(const Snapshot& s, const PacketModel& packets, const Q
                                          "registros)   ·   Fila %5 / 8 MiB (%6 registros)")
                                      .arg(amount(static_cast<double>(packets.memory())))
                                      .arg(c.memory / MiB)
-                                     .arg(packets.rowCount())
+                                     .arg(packets.retained())
                                      .arg(c.records)
                                      .arg(amount(static_cast<double>(stats.queuedBytes)))
                                      .arg(stats.queuedRecords));

@@ -473,7 +473,7 @@ void MainWindow::updateCapture() {
     const auto state = snapshot.state;
     const bool busy = active(state);
     const bool held =
-        packets->rowCount() > 0 || snapshot.stats.queuedRecords || snapshot.stats.totals.packets;
+        packets->retained() > 0 || snapshot.stats.queuedRecords || snapshot.stats.totals.packets;
     const bool selected = selector->currentIndex() >= 0;
     const bool supported = selector->currentData(supportedRole).toBool();
     selector->setEnabled(!busy && selector->count() > 0);
