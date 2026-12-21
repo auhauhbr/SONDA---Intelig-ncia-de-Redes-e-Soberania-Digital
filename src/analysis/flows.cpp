@@ -1,6 +1,6 @@
 #include "analysis/flows.h"
 #include <algorithm>
-#include <arpa/inet.h>
+
 namespace sonda {
 using namespace protocols;
 Zone classify(const Address& a) {
@@ -79,6 +79,8 @@ void FlowTable::observe(CapturedPacket& p) {
         return;
     Flow f;
     f.device = p.device;
+    if (t.interfaceIndex)
+        f.device += "#" + std::to_string(*t.interfaceIndex);
     f.session = p.session;
     f.protocol = protocol;
     f.a = {t.source->text, t.sourcePort, classify(*t.source)};

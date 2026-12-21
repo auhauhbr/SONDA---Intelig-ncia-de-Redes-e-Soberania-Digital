@@ -108,3 +108,27 @@ TEST(Flows, CountsUnassignedAndQueueLossSeparately) {
     EXPECT_EQ(table.snapshot().rows.front().forward.packets, 10000U);
 }
 } // namespace
+namespace {
+using namespace sonda;
+TEST(Flows, SeparatesInterfacesInCookedCapture) {
+    auto frame = samples::v4(17, samples::udp());
+    Bytes cooked(20);
+    cooked[0] = 8;
+    cooked.insert(cooked.end(), frame.begin() + 14, frame.end());
+    FlowTable table;
+    for (unsigned i : {1U, 2U, 1U}) {
+        CapturedPacket p;
+        p.device = "any";
+        p.link = DLT_LINUX_SLL2;
+        p.bytes = cooked;
+        p.bytes[7] = static_cast<std::uint8_t>(i);
+        p.original = static_cast<std::uint32_t>(p.bytes.size());
+        p.interpret();
+        table.observe(p);
+    }
+    const auto data = table.snapshot();
+    ASSERT_EQ(data.rows.size(), 2U);
+    EXPECT_EQ(data.rows.back().device, "any#1");
+    EXPECT_EQ(data.rows.back().forward.packets, 2U);
+}
+} // namespace

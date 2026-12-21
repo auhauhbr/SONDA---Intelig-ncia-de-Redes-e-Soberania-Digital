@@ -20,6 +20,7 @@ struct Traffic {
     std::optional<Address> source, destination;
     std::optional<std::uint16_t> sourcePort, destinationPort;
     std::optional<std::uint8_t> ipProtocol;
+    std::optional<std::uint32_t> interfaceIndex;
     std::uint32_t originalBytes{}, capturedBytes{};
     std::uint64_t packets = 1;
 };

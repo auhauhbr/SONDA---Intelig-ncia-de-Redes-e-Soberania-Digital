@@ -117,6 +117,7 @@ void Parser::linkLayer(int link, Region r) {
         layer(v2 ? "Linux SLL2" : "Linux SLL");
         if (v2) {
             require(!r.u16(2), "Campo reservado SLL2 inválido");
+            result.traffic.interfaceIndex = r.u32(4);
             number(r, "Índice da interface", 4, 4);
         }
         number(r, "Tipo de pacote", v2 ? 10 : 0, v2 ? 1 : 2);
