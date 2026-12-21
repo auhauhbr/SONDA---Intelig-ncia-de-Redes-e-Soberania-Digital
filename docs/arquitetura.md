@@ -7,7 +7,8 @@
 | `sonda` | `src/app` | Inicializa o Qt, resolve o caminho XDG e conecta os serviços à janela. |
 | `sonda_core` | `src/core` | Define tipos C++ de configuração e interface de rede, sem dependências de GUI. |
 | `sonda_capture` | `src/capture` | Descoberta, fontes libpcap, protocolo local, estatísticas e fila limitada. |
-| `sonda_session` | `src/capture/session.cpp` | Supervisiona o filho e coordena a decodificação no processo comum. |
+| `sonda_session` | `src/capture` | Supervisiona o filho, coordena leitura local, decodificação, agregação e exportação. |
+| `sonda_analysis` | `src/analysis` | Compila filtros e agrupa fluxos bidirecionais sem Qt. |
 | `sonda_protocols` | `src/protocols` | Lê os cabeçalhos e produz metadados independentes de Qt e do auxiliar. |
 | `sonda_storage` | `src/storage` | Inicializa o SQLite, verifica a versão e lê ou grava preferências. |
 | `sonda_sovereignty` | `src/sovereignty` | Define o modelo de procedência de dados para uso futuro. |
@@ -34,7 +35,7 @@ A GUI chama `start`, `stop`, `snapshot`, `take` e `clear` no thread de controle.
 | --- | --- |
 | `Idle` | Aguarda seleção explícita. Iniciar leva a `Starting`. |
 | `Starting` | Configuração enviada ao filho. Ativação confirmada leva a `Running`. Interrupção antecipada leva a `Stopping`. |
-| `Running` | Uma fonte, uma sessão. Seleção de interface e ajustes bloqueados. Interromper leva a `Stopping`. Fim do PCAP de teste pode levar diretamente a `Stopped`. |
+| `Running` | Uma fonte, uma sessão. Seleção de interface e ajustes bloqueados. Interromper leva a `Stopping`. Fim do arquivo PCAP pode levar diretamente a `Stopped`. |
 | `Stopping` | Solicitação de parada enviada uma vez. Aguarda relatório final e coleta do processo filho. |
 | `Stopped` | Preserva o último resultado. A limpeza explícita retorna a `Idle`. |
 | `Error` | Falha de configuração, ativação, protocolo, leitura ou processo. O diagnóstico aparece na janela. |
@@ -57,7 +58,7 @@ O auxiliar valida o nome da interface novamente, aceita `any` ou interfaces de r
 
 `PacketSource::live` usa `pcap_create`, configura snaplen, buffer, timeout e promiscuidade desativada, depois chama `pcap_activate`. Retornos não nulos na ativação interrompem a sessão, inclusive advertências. A fonte precisa oferecer leitura não bloqueante e descritor selecionável. Aceitam-se `DLT_EN10MB`, `DLT_LINUX_SLL` e `DLT_LINUX_SLL2`. Wi-Fi em modo normal pode ser apresentado como Ethernet. O campo de interface identifica a fonte selecionada, inclusive `any`, sem deduzir a interface física de cada quadro.
 
-A abertura do socket [AF_PACKET](https://man7.org/linux/man-pages/man7/packet.7.html) requer `CAP_NET_RAW`. Essa capability também permite operações além da observação passiva. Por isso o [procedimento de instalação](../README.md#habilitar-a-captura-no-linux) restringe a execução ao grupo autorizado e protege o binário contra escrita. O grupo não constitui uma lista de controle por interface. A responsabilidade por selecionar apenas fontes autorizadas permanece com o operador. O auxiliar não solicita [CAP_NET_ADMIN](https://man7.org/linux/man-pages/man7/capabilities.7.html). Depois da ativação, esvazia e relê os conjuntos efetivo, permitido e herdável com libcap, o que também elimina capabilities ambientes, e reaplica a restrição de dumps antes de confirmar a sessão. Se essa redução falhar, encerra a operação.
+A abertura do socket [AF_PACKET](https://man7.org/linux/man-pages/man7/packet.7.html) requer `CAP_NET_RAW`. Essa capability também permite operações além da observação passiva. Por isso o [procedimento de instalação](../README.md#instalação-e-permissões) restringe a execução ao grupo autorizado e protege o binário contra escrita. O grupo não constitui uma lista de controle por interface. A responsabilidade por selecionar apenas fontes autorizadas permanece com o operador. O auxiliar não solicita [CAP_NET_ADMIN](https://man7.org/linux/man-pages/man7/capabilities.7.html). Depois da ativação, esvazia e relê os conjuntos efetivo, permitido e herdável com libcap, o que também elimina capabilities ambientes, e reaplica a restrição de dumps antes de confirmar a sessão. Se essa redução falhar, encerra a operação.
 
 ### Leitura e parada
 
@@ -84,6 +85,8 @@ O primeiro comando deve ser início. Depois, o único comando permitido é parar
 O auxiliar transmite apenas o protocolo local v1. O alvo `sonda-capture` não liga o motor de protocolos. A thread leitora valida o registro IPC, associa o enlace e chama `CapturedPacket::interpret` antes de adquirir o mutex de publicação. Cada registro recebe uma interpretação imutável compartilhada. Os campos guardam intervalos e textos próprios, sem ponteiros para o buffer da libpcap.
 
 A tabela usa o resumo e só constrói itens gráficos da árvore para o pacote selecionado. A seleção acompanha o registro na remoção de linhas anteriores. Quando o pacote sai da retenção, a árvore e o hexadecimal são limpos. O destaque calcula apenas as linhas visíveis. A [referência de protocolos](protocolos.md) detalha estados, campos, limites e testes.
+
+A sessão também oferece `openFile` para leitura incremental no processo comum. Tanto os registros do IPC quanto os do arquivo alimentam os fluxos antes da fila. Os filtros operam apenas no índice de exibição. Consulte [Filtros, fluxos e arquivos PCAP](analise.md) para conhecer as regras de cobertura, expiração, cancelamento e exportação.
 
 ## Memória, descarte e estatísticas
 
@@ -118,7 +121,7 @@ Após o último lote, a parcela aguardando na fila é zero. O contador do sistem
 
 ## Preferências e esquema
 
-Como o único conteúdo persistente é configuração, o aplicativo usa `QStandardPaths::AppConfigLocation` e não precisa de um diretório separado para dados de tráfego.
+Como o único conteúdo persistente automático é configuração, o aplicativo usa `QStandardPaths::AppConfigLocation` e não precisa de um diretório separado para dados de tráfego.
 
 - O esquema inicial é criado em transação. `PRAGMA user_version` passa de 0 para 1 após a criação da tabela. Uma versão desconhecida interrompe a abertura sem recriar o banco.
 - A tabela `settings` aceita uma única linha com `id = 1`, `theme` igual a `dark` ou `light` e `interface_name` opcional. Banco sem linha significa tema escuro e nenhuma seleção.
@@ -143,7 +146,7 @@ Esta versão mantém o modelo apenas em código e testes. Não há consultas ext
 
 ## Validação de desenvolvimento
 
-A suíte usa arquivos PCAP sintéticos temporários e um auxiliar separado, `sonda_fixture`, sem instalação ou capabilities. A leitura offline usa `pcap_open_offline`. O teste de integração percorre leitura, serialização, processo, fila e modelo gráfico. Os casos de ociosidade, sobrecarga, erro e falha do processo usam o mesmo protocolo sem depender de uma interface real.
+A suíte usa arquivos PCAP sintéticos temporários e um auxiliar separado, `sonda_fixture`, sem instalação ou capabilities. A leitura offline usa `pcap_fopen_offline`. O teste de integração percorre leitura, serialização, processo, fila e modelo gráfico. Os casos de ociosidade, sobrecarga, erro e falha do processo usam o mesmo protocolo sem depender de uma interface real.
 
 Os presets geram `compile_commands.json`. Para evitar opções específicas do GCC nos parâmetros do Qt, use o banco de compilação do Clang para análise estática. ASan e UBSan compartilham um build. O TSan usa outro.
 
@@ -162,4 +165,4 @@ find src tests benchmarks -name '*.cpp' ! -name fuzz_decoder.cpp -print0 | xargs
 
 Para analisar o alvo de fuzzing, configure o [build instrumentado](protocolos.md#fuzzing-reproduzível) e execute `clang-tidy -p build/fuzz tests/fuzz_decoder.cpp` na raiz.
 
-A validação de loopback é opcional e separada da suíte offline. Consulte o [README](../README.md#testes-e-desempenho) e as [medições de desempenho](desempenho.md).
+A validação de loopback é opcional e separada da suíte offline. Consulte o [README](../README.md#desempenho-e-testes) e as [medições de desempenho](desempenho.md).
