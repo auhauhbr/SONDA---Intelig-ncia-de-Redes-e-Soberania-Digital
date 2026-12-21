@@ -1,4 +1,5 @@
 #include "analysis/filter.h"
+#include "analysis/flows.h"
 #include "frames.h"
 #include <gtest/gtest.h>
 #include <pcap/pcap.h>
@@ -43,5 +44,67 @@ TEST(DisplayFilter, RejectsInvalidOrExcessiveExpressions) {
         EXPECT_THROW(compileFilter(s), std::invalid_argument) << s;
     EXPECT_THROW(compileFilter(std::string(17, '!') + "udp"), std::invalid_argument);
     EXPECT_THROW(compileFilter(std::string(1025, ' ')), std::invalid_argument);
+}
+} // namespace
+namespace {
+using namespace sonda;
+TEST(Flows, ReverseDirectionAndSessionIsolation) {
+    FlowTable flows;
+    flows.reset({"10.0.1.2"});
+    auto frame = samples::v4(6, samples::tcp());
+    auto a = sample(frame);
+    std::swap_ranges(frame.begin() + 26, frame.begin() + 30, frame.begin() + 30);
+    std::swap_ranges(frame.begin() + 34, frame.begin() + 36, frame.begin() + 36);
+    auto b = sample(frame);
+    flows.observe(a);
+    flows.observe(b);
+    auto data = flows.snapshot();
+    ASSERT_EQ(data.rows.size(), 1U);
+    EXPECT_EQ(data.rows.front().forward.bytes, a.original);
+    EXPECT_EQ(data.rows.front().reverse.bytes, b.original);
+    EXPECT_EQ(data.rows.front().initial, Direction::Outgoing);
+    EXPECT_EQ(a.flowId, b.flowId);
+    EXPECT_EQ(flows.destinations().at("192.0.2.3").packets, 1U);
+    b.session = 1;
+    flows.observe(b);
+    EXPECT_NE(a.flowId, b.flowId);
+    b.device = "lo";
+    flows.observe(b);
+    EXPECT_EQ(flows.snapshot().stats.created, 3U);
+}
+TEST(Flows, BoundsAndExpirationPreserveTotals) {
+    FlowTable flows(1, 100);
+    auto a = sample(samples::v4(17, samples::udp()));
+    auto b = sample(samples::v6(58, {128, 0, 0, 0, 0, 1, 0, 1}));
+    flows.observe(a);
+    flows.observe(b);
+    b.timestampUs = 100;
+    flows.observe(b);
+    auto data = flows.snapshot();
+    ASSERT_EQ(data.rows.size(), 1U);
+    EXPECT_EQ(data.stats.created, 3U);
+    EXPECT_EQ(data.stats.evicted, 1U);
+    EXPECT_EQ(data.stats.expired, 1U);
+    EXPECT_EQ(data.stats.grouped.packets, 3U);
+    EXPECT_EQ(data.stats.processed.bytes, a.original + 2 * b.original);
+    EXPECT_EQ(data.stats.protocols[58].packets, 2U);
+    EXPECT_TRUE(data.stats.limited);
+    EXPECT_EQ(data.rows.front().a.zone, Zone::LinkLocal);
+    EXPECT_EQ(data.rows.front().b.zone, Zone::Special);
+}
+TEST(Flows, CountsUnassignedAndQueueLossSeparately) {
+    FlowTable table;
+    PacketBuffer queue(1);
+    auto p = sample(samples::v4(17, samples::udp()));
+    for (unsigned i = 0; i < 10000; ++i) {
+        table.observe(p);
+        queue.push(p);
+    }
+    auto unknown = sample({1, 2});
+    table.observe(unknown);
+    EXPECT_EQ(table.snapshot().stats.processed.packets, 10001U);
+    EXPECT_EQ(table.snapshot().stats.grouped.packets, 10000U);
+    EXPECT_EQ(queue.drops(), 9999U);
+    EXPECT_EQ(table.snapshot().rows.front().forward.packets, 10000U);
 }
 } // namespace
