@@ -1,5 +1,6 @@
 #include "capture/session.h"
 #include "capture/protocol.h"
+#include "capture/source.h"
 #include "protocols/decoder.h"
 #include <cerrno>
 #include <csignal>
@@ -144,6 +145,14 @@ FlowSnapshot CaptureSession::flows() const {
     return analysis.snapshot();
 }
 bool CaptureSession::start(const CaptureConfiguration& config, std::set<std::string> addresses) {
+    return begin(config, std::move(addresses), {});
+}
+bool CaptureSession::openFile(const std::string& path, CaptureConfiguration config) {
+    config.device = "PCAP";
+    return !path.empty() && begin(config, {}, path);
+}
+bool CaptureSession::begin(const CaptureConfiguration& config, std::set<std::string> addresses,
+                           const std::string& path) {
     std::lock_guard lock(mutex);
     if (active(current.state) || queue.size() || observed.packets)
         return false;
@@ -151,13 +160,18 @@ bool CaptureSession::start(const CaptureConfiguration& config, std::set<std::str
     observed = {};
     analysis.reset(std::move(addresses));
     current.config = config;
+    current.offline = !path.empty();
     current.id = ++generation;
     current.state = CaptureState::Starting;
     queue = PacketBuffer{};
     try {
         config.validate();
-        reader = std::jthread(
-            [this, config](const std::stop_token& token) { readSession(token, config); });
+        reader = std::jthread([this, config, path](const std::stop_token& token) {
+            if (path.empty())
+                readSession(token, config);
+            else
+                readFile(token, path);
+        });
         return true;
     } catch (const std::exception& e) {
         current.error = e.what();
@@ -194,7 +208,60 @@ Snapshot CaptureSession::snapshot() const {
 }
 std::deque<CapturedPacket> CaptureSession::take(std::size_t limit) {
     std::lock_guard lock(mutex);
-    return queue.take(limit);
+    auto result = queue.take(limit);
+    if (current.offline)
+        space.notify_one();
+    return result;
+}
+void CaptureSession::readFile(const std::stop_token& token, const std::string& path) {
+    try {
+        auto source = PacketSource::offline(path);
+        {
+            std::lock_guard lock(mutex);
+            current.fileSize = source.fileSize();
+            current.position = source.position();
+            current.link = source.link();
+            current.effectiveSnap = source.snap();
+            if (current.state == CaptureState::Starting)
+                current.state = CaptureState::Running;
+        }
+        std::int64_t first = INT64_MAX, last = 0;
+        while (!token.stop_requested()) {
+            CapturedPacket p;
+            if (source.next(p) == PacketSource::Result::End)
+                break;
+            p.device = "PCAP";
+            p.interpret();
+            auto cost = p.cost();
+            if (cost > queueBytes)
+                throw std::runtime_error("Registro excede a fila de leitura.");
+            std::unique_lock lock(mutex);
+            // Unlike a live interface, a file can wait without losing records.
+            if (!space.wait(lock, token, [&] {
+                    return queue.size() < queueRecords && queue.memory() <= queueBytes - cost;
+                }))
+                break;
+            if (observed.original > UINT64_MAX - p.original)
+                throw std::runtime_error("Volume PCAP excessivo.");
+            p.session = current.id;
+            first = std::min(first, p.timestampUs);
+            last = std::max(last, p.timestampUs);
+            observed.elapsedUs = static_cast<std::uint64_t>(last - first);
+            observed.packets = p.sequence;
+            observed.original += p.original;
+            observed.captured += p.bytes.size();
+            current.position = source.position();
+            analysis.observe(p);
+            queue.push(std::move(p));
+        }
+        std::lock_guard lock(mutex);
+        current.cancelled = token.stop_requested();
+        current.state = CaptureState::Stopped;
+    } catch (const std::exception& e) {
+        std::lock_guard lock(mutex);
+        current.error = e.what();
+        current.state = CaptureState::Error;
+    }
 }
 void CaptureSession::readSession(const std::stop_token& token, CaptureConfiguration config) {
     try {

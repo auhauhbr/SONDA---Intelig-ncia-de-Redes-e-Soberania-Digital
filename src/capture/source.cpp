@@ -47,7 +47,8 @@ PacketSource PacketSource::offline(const std::string& path) {
     const int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
     if (fd < 0)
         throw std::runtime_error("Não foi possível abrir o arquivo PCAP.");
-    std::unique_ptr<FILE, decltype(&fclose)> file(fdopen(fd, "rb"), fclose);
+    auto closeFile = [](FILE* f) { fclose(f); };
+    std::unique_ptr<FILE, decltype(closeFile)> file(fdopen(fd, "rb"));
     if (!file) {
         close(fd);
         throw std::runtime_error("Falha ao abrir o arquivo.");
