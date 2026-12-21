@@ -1,5 +1,6 @@
 #include "ui/main_window.h"
 #include "capture/interfaces.h"
+#include "ui/connections.h"
 #include "ui/monitor.h"
 #include "ui/packet_model.h"
 #include "ui/theme.h"
@@ -261,7 +262,14 @@ QWidget* MainWindow::sidebar() {
         side->findChild<QPushButton*>("capture")->setEnabled(false);
         side->findChild<QPushButton*>("packets")->setEnabled(false);
     }
-    add("Conexões", "connections");
+    add("Conexões", "connections",
+        connectionsPage(session, packets, [side, this](const QString& expression) {
+            side->findChild<QPushButton*>("packets")->click();
+            pages->findChild<QComboBox*>("displayFilter")->setEditText(expression);
+            pages->findChild<QPushButton*>("applyFilter")->click();
+        }));
+    if (services.helperPath.empty())
+        side->findChild<QPushButton*>("connections")->setEnabled(false);
     caption("ANÁLISE");
     add("Soberania digital", "sovereignty",
         informationPage(
