@@ -1,7 +1,10 @@
 #include "capture/source.h"
 #include "capture/interfaces.h"
+#include <fcntl.h>
 #include <net/if.h>
 #include <stdexcept>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace sonda {
 PacketSource::PacketSource(pcap_t* raw) : handle(raw, pcap_close) {}
@@ -41,10 +44,30 @@ PacketSource PacketSource::live(const CaptureConfiguration& config) {
     return source;
 }
 PacketSource PacketSource::offline(const std::string& path) {
+    const int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+    if (fd < 0)
+        throw std::runtime_error("Não foi possível abrir o arquivo PCAP.");
+    std::unique_ptr<FILE, decltype(&fclose)> file(fdopen(fd, "rb"), fclose);
+    if (!file) {
+        close(fd);
+        throw std::runtime_error("Falha ao abrir o arquivo.");
+    }
+    struct stat st{};
+    std::uint32_t magic{};
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 24 || pread(fd, &magic, 4, 0) != 4)
+        throw std::runtime_error("Selecione um arquivo PCAP regular com cabeçalho completo.");
+    if (magic != 0xa1b2c3d4 && magic != 0xd4c3b2a1)
+        throw std::runtime_error(
+            "Formato inválido. Use PCAP clássico em microssegundos, sem PCAPNG.");
     char err[PCAP_ERRBUF_SIZE]{};
-    PacketSource source(pcap_open_offline(path.c_str(), err));
-    if (!source.handle || source.link() < 0)
-        throw std::runtime_error("Arquivo PCAP inválido ou inacessível.");
+    PacketSource source(pcap_fopen_offline(file.get(), err));
+    if (!source.handle)
+        throw std::runtime_error("Cabeçalho PCAP inválido.");
+    file.release();
+    if (source.link() < 0 || (pcap_is_swapped(source.handle.get()) && source.link() == DLT_NULL))
+        throw std::runtime_error("Enlace incompatível com a ordem dos bytes.");
+    source.size = static_cast<std::uint64_t>(st.st_size);
+    source.offset = 24;
     return source;
 }
 int PacketSource::descriptor() const {
@@ -68,14 +91,21 @@ PacketSource::Result PacketSource::next(CapturedPacket& packet) {
     const int result = pcap_next_ex(handle.get(), &header, &data);
     if (result == 0)
         return Result::Pending;
+    if (result == PCAP_ERROR_BREAK && size && offset != size)
+        throw std::runtime_error("Arquivo PCAP alterado ou truncado.");
     if (result == PCAP_ERROR_BREAK)
         return Result::End;
     if (result != 1)
         throw std::runtime_error("Falha na leitura. Verifique a interface ou o arquivo PCAP.");
     if (!header || !data || header->caplen > maxSnap || header->caplen > snap() ||
         header->caplen > header->len || header->ts.tv_usec < 0 || header->ts.tv_usec >= 1000000 ||
-        header->ts.tv_sec < 0 || header->ts.tv_sec > 9223372036853LL)
+        header->ts.tv_sec < 0 || header->ts.tv_sec > (INT64_MAX - header->ts.tv_usec) / 1000000)
         throw std::runtime_error("Registro de captura inválido ou excessivo.");
+    if (size) {
+        offset += 16 + header->caplen;
+        if (offset > size || ftello(pcap_file(handle.get())) != static_cast<off_t>(offset))
+            throw std::runtime_error("Comprimento inválido ou arquivo PCAP alterado.");
+    }
     packet.sequence = ++sequence;
     packet.timestampUs = header->ts.tv_sec * 1000000LL + header->ts.tv_usec;
     packet.original = header->len;
