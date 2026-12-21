@@ -146,4 +146,8 @@ TEST(Flows, HonorsSeparateMemoryBudget) {
     EXPECT_EQ(data.stats.evicted, 98U);
     EXPECT_EQ(data.stats.grouped.packets, 99U);
 }
+TEST(DisplayFilter, DistinguishesArpAddressesFromAbsentIpFields) {
+    EXPECT_TRUE(compileFilter("arp && ip.addr == 192.0.2.1")(sample(samples::arp())));
+    EXPECT_FALSE(compileFilter("ip.addr != 10.0.0.1")(sample(samples::ethernet(0x800, {}))));
+}
 } // namespace

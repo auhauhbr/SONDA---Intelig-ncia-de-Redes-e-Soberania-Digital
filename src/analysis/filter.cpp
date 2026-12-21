@@ -187,7 +187,10 @@ class Compiler {
                 if (!p.decoded())
                     return false;
                 auto& t = p.decoded()->traffic;
-                if (!t.ipProtocol && !has(p, "IPv4") && !has(p, "IPv6"))
+                if ((side != Side::Destination && t.source &&
+                     t.source->kind == AddressKind::Hardware) ||
+                    (side != Side::Source && t.destination &&
+                     t.destination->kind == AddressKind::Hardware))
                     return false;
                 return sides(side, t.source, t.destination, neg,
                              [&](const Address& a) { return net.matches(a); });

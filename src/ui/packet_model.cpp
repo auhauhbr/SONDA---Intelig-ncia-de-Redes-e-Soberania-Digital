@@ -484,11 +484,11 @@ Use ip.src, ip.dst ou ip.addr. Portas TCP e UDP aceitam srcport, dstport e port.
                             .contains(name))
                         offer(name);
                 }
-                if (t.ipProtocol) {
+                if (t.ipProtocol || d->protocol == "ARP") {
                     for (auto* a : {&t.source, &t.destination})
                         if (*a && (*a)->kind != protocols::AddressKind::Hardware)
                             offer("ip.addr == " + textOf((*a)->text));
-                    if (*t.ipProtocol == 6 || *t.ipProtocol == 17)
+                    if (t.ipProtocol == 6 || t.ipProtocol == 17)
                         for (auto port : {t.sourcePort, t.destinationPort})
                             if (port)
                                 offer(QString(*t.ipProtocol == 6 ? "tcp.port == %1"
