@@ -255,17 +255,25 @@ void CapturePage::display(const Snapshot& s, const PacketModel& packets, const Q
                       .arg(s.effectiveSnap ? QString::number(s.effectiveSnap) : "—")
                       .arg(c.buffer / MiB)
                       .arg(c.timeout);
+    if (s.offline) {
+        status->setText("Arquivo PCAP · " + QString::fromStdString(linkName(s.link)));
+        worker = QString("Leitura local sem auxiliar · %1 de %2 B · Snaplen %3 B")
+                     .arg(s.position)
+                     .arg(s.fileSize)
+                     .arg(s.effectiveSnap);
+    }
     source->setText(worker);
     const auto& stats = s.stats;
     const auto& t = stats.totals;
-    details->setText(t.elapsedUs ? QString("Originais %1 B   ·   Capturados %2 B   ·   Perdas no "
-                                           "canal %3   ·   Fila %4   ·   Removidos da tabela %5")
-                                       .arg(t.original)
-                                       .arg(t.captured)
-                                       .arg(t.transportDrops)
-                                       .arg(stats.queueDrops)
-                                       .arg(packets.evicted())
-                                 : "Volumes e descartes detalhados indisponíveis.");
+    details->setText((t.elapsedUs || t.packets)
+                         ? QString("Originais %1 B   ·   Capturados %2 B   ·   Perdas no "
+                                   "canal %3   ·   Fila %4   ·   Removidos da tabela %5")
+                               .arg(t.original)
+                               .arg(t.captured)
+                               .arg(t.transportDrops)
+                               .arg(stats.queueDrops)
+                               .arg(packets.evicted())
+                         : "Volumes e descartes detalhados indisponíveis.");
     memory->setText(s.link < 0 ? "Fila limitada a 4.096 registros e 8 MiB."
                                : QString("Memória estimada   ·   Tabela %1 / %2 MiB (%3 de %4 "
                                          "registros)   ·   Fila %5 / 8 MiB (%6 registros)")

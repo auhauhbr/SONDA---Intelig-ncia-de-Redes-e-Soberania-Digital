@@ -30,6 +30,7 @@ struct WindowServices {
 class MainWindow final : public QMainWindow {
 public:
     MainWindow(Settings initial, WindowServices services);
+    bool openPcap(const QString& path);
 
 private:
     QWidget* toolbar();
@@ -56,7 +57,7 @@ private:
     PacketModel* packets;
     CapturePage* capturePage;
     Monitor* summary;
-    QPushButton *startButton, *stopButton, *refreshButton;
+    QPushButton *openButton, *startButton, *stopButton, *refreshButton;
     QLabel *stateLabel, *captureNotice;
     QTimer* timer;
     bool closing = false;

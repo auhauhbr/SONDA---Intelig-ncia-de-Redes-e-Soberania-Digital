@@ -334,6 +334,10 @@ QWidget* packetPage(PacketModel* model) {
     auto* counts = new QLabel;
     counts->setObjectName("packetCount");
     heading->addWidget(counts);
+    auto* openFile = new QPushButton("Abrir PCAP…");
+    openFile->setObjectName("openPcap");
+    openFile->setShortcut(QKeySequence::Open);
+    heading->addWidget(openFile);
     layout->addLayout(heading);
     auto* tools = new QHBoxLayout;
     tools->setObjectName("packetTools");

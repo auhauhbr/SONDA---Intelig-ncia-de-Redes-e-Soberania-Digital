@@ -16,6 +16,7 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QComboBox>
+#include <QFileDialog>
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QLabel>
@@ -167,6 +168,13 @@ MainWindow::MainWindow(Settings initial, WindowServices dependencies)
     body->addWidget(scroll, 1);
     connect(timer, &QTimer::timeout, this, &MainWindow::updateCapture);
     timer->setInterval(100);
+    openButton = pages->findChild<QPushButton*>("openPcap");
+    connect(openButton, &QPushButton::clicked, this, [this] {
+        auto path = QFileDialog::getOpenFileName(this, "Abrir PCAP clássico", {},
+                                                 "Capturas (*.pcap *.cap);;Todos os arquivos (*)");
+        if (!path.isEmpty())
+            openPcap(path);
+    });
     connect(capturePage->clearButton, &QPushButton::clicked, this, [this] {
         if (session.clear()) {
             packets->clear();
@@ -446,6 +454,8 @@ void MainWindow::refresh() {
 void MainWindow::selectInterface(int row) {
     const QSignalBlocker block(table);
     if (active(session.snapshot().state)) {
+        if (!settings.interfaceName)
+            return;
         const QSignalBlocker guard(selector);
         selector->setCurrentIndex(
             selector->findData(QByteArray::fromStdString(*settings.interfaceName)));
@@ -464,11 +474,19 @@ void MainWindow::selectInterface(int row) {
     updateCapture();
 }
 
+bool MainWindow::openPcap(const QString& path) {
+    if (!openButton->isEnabled() ||
+        !session.openFile(path.toStdString(), capturePage->configuration("PCAP")))
+        return false;
+    timer->start(20);
+    updateCapture();
+    return true;
+}
 void MainWindow::startCapture() {
     if (!startButton->isEnabled() || !settings.interfaceName)
         return;
     if (session.start(capturePage->configuration(*settings.interfaceName), localAddresses))
-        timer->start();
+        timer->start(100);
     updateCapture();
 }
 
@@ -490,6 +508,8 @@ void MainWindow::updateCapture() {
     startButton->setEnabled(!services.helperPath.empty() && !busy && selected && supported &&
                             !held);
     stopButton->setEnabled(state == CaptureState::Starting || state == CaptureState::Running);
+    openButton->setEnabled(!busy && !held);
+    stopButton->setText(snapshot.offline && busy ? "Cancelar" : "Interromper");
     const auto mode = state == CaptureState::Running ? "running"
                       : state == CaptureState::Error ? "error"
                                                      : "idle";
@@ -500,15 +520,26 @@ void MainWindow::updateCapture() {
     }
     stateLabel->setText((state == CaptureState::Error ? "⚠  " : "●  ") + stateText(state));
     QStringList notices;
+    if (snapshot.offline) {
+        QString status = snapshot.cancelled             ? "Importação cancelada"
+                         : state == CaptureState::Error ? "Erro de leitura"
+                         : busy                         ? "Importando PCAP"
+                                                        : "PCAP importado";
+        if (busy && snapshot.fileSize)
+            status += QString(" · %1%").arg(
+                static_cast<int>(100.0 * static_cast<double>(snapshot.position) /
+                                 static_cast<double>(snapshot.fileSize)));
+        stateLabel->setText(status);
+    }
     if (!snapshot.error.empty())
         notices << QString::fromStdString(snapshot.error);
-    if (selected && !supported && !services.helperPath.empty())
+    if (!snapshot.offline && selected && !supported && !services.helperPath.empty())
         notices << "Fonte ou enlace não suportado para captura.";
-    if (selector->currentText() == "any")
+    if (!snapshot.offline && selector->currentText() == "any")
         notices << "A interface any reúne várias interfaces e pode registrar o mesmo tráfego mais "
                    "de uma vez.";
     if (!busy && held)
-        notices << "Para iniciar outra captura, use Limpar sessão na seção Captura.";
+        notices << "Para abrir outro arquivo ou capturar, use Limpar sessão na seção Captura.";
     captureNotice->setText(notices.join("  "));
     captureNotice->setVisible(!notices.isEmpty());
     summary->display(snapshot, *packets);
