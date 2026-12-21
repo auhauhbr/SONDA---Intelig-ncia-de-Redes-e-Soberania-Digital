@@ -63,7 +63,7 @@ target_link_libraries(sonda_capture PUBLIC sonda_core PkgConfig::PCAP Threads::T
 add_library(sonda_analysis STATIC src/analysis/filter.cpp src/analysis/flows.cpp)
 target_link_libraries(sonda_analysis PUBLIC sonda_protocols)
 
-add_library(sonda_session STATIC src/capture/session.cpp)
+add_library(sonda_session STATIC src/capture/session.cpp src/capture/export.cpp)
 target_link_libraries(sonda_session PUBLIC sonda_capture sonda_analysis)
 
 add_executable(sonda-capture src/helper/main.cpp src/helper/security.cpp)
