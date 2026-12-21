@@ -104,3 +104,25 @@ No ensaio separado com tráfego misto e GUI offscreen durante três segundos, a 
 A parada sem tráfego teve mediana de 22 ms em ambas. Sob carga, a indicação de encerramento na GUI levou 13, 98 e 14 ms antes e 88, 36 e 101 ms depois, incluindo a atualização periódica da tela. Para separar a espera pela tela, um ensaio adicional alternou 15 sessões de cada versão com a fonte mista contínua, sem consumir a fila. A partir de 10.000 observações, mediu-se o intervalo de `stop()` até `Stopped` com relógio monotônico e consultas a cada 100 µs. A mediana passou de 2,24 para 11,14 ms e o máximo de 4,33 para 15,24 ms. Há mais mensagens pendentes para processar antes do relatório final. A parada preserva esses registros e a ordem.
 
 O teste em `lo` com o auxiliar do build retornou 77 por permissão insuficiente. O ensaio sintético reproduziu saturação local, sem determinar a causa dos 74 descartes observados em `wlan0`. Para homologar, use os dois binários da mesma versão em instalação autorizada. Repita sessões de duração e carga comparáveis com os limites padrão, registre separadamente IPC, fila, sistema e retenção após o último lote e verifique a parada e o reinício. Não é necessário salvar conteúdo dos pacotes.
+
+## Comparação de 0.3.1 e 0.4.0
+
+Três repetições por versão no mesmo ambiente de desenvolvimento (CachyOS, Intel Core i5-13420H, GCC 16.2.1, Qt 6.12.1, libpcap 1.11.1). A base foi o commit `ada2424`. Em Release, cada repetição executou `sonda_benchmark --ipc` e em seguida `QT_QPA_PLATFORM=offscreen ./build/release/sonda_benchmark`. A carga é sintética, sem captura de rede real. As contagens são somas das três repetições. Taxas e tempos de parada são medianas.
+
+| Indicador | 0.3.1 | 0.4.0 |
+|---|---:|---:|
+| Rajadas de 512, encaminhados de 15.360 | 15.360 | 15.360 |
+| Taxa em rajadas (pacotes/s) | 45.419 | 45.511 |
+| Saturação de 8.192, encaminhados de 245.760 | 113.380 | 139.439 |
+| Perdas no IPC em saturação | 132.380 | 106.321 |
+| Recusas da fila em saturação | 54.340 | 80.609 |
+| Retidos ao drenar a fila em saturação | 59.040 | 58.830 |
+| Taxa em saturação (pacotes/s) | 123.968 | 138.461 |
+| Pico da fila (bytes) | 8.385.648 | 8.387.197 |
+| Pico de RSS do processo leitor (KiB) | 29.276 | 29.196 |
+| Pico de RSS no ensaio gráfico (KiB) | 99.144 | 100.228 |
+| Maior intervalo do temporizador gráfico (ms) | 17 | 19 |
+| Parada sob carga na GUI (ms) | 74 | 100 |
+| Parada ociosa (ms) | 23 | 22 |
+
+No ensaio de IPC, o consumidor só drena a fila ao final de cada sessão. Com a fila saturada, mais entregas pelo canal aumentaram também as recusas da fila. A análise de fluxos precede essa recusa. O limite de 8 MiB comportou ligeiramente menos registros na versão nova. A tabela do ensaio gráfico reteve 10.000 registros em cada execução. A parada sob carga variou de 31 a 104 ms na base e de 70 a 107 ms na versão nova. O escalonamento e a carga concorrente influenciam os resultados. Estes ensaios não medem o pior caso de cardinalidade dos fluxos ou de complexidade dos filtros.
