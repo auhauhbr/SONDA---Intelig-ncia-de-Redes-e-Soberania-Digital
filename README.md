@@ -8,7 +8,7 @@
   O Sonda é um projeto de código aberto com processamento local e interface em português brasileiro.</p>
   <p>
     <img src="https://img.shields.io/badge/status-desenvolvimento%20ativo-E6A23C?style=flat-square" alt="Desenvolvimento ativo">
-    <img src="https://img.shields.io/badge/vers%C3%A3o-0.3.1-198765?style=flat-square" alt="Versão 0.3.1">
+    <img src="https://img.shields.io/badge/vers%C3%A3o-0.4.0-198765?style=flat-square" alt="Versão 0.4.0">
     <img src="https://img.shields.io/badge/licen%C3%A7a-GPLv3-3DA639?style=flat-square&logo=gnu&logoColor=white" alt="GPLv3">
     <a href="https://www.kernel.org/"><img src="https://img.shields.io/badge/Linux-desktop-FCC624?style=flat-square&logo=linux&logoColor=111827" alt="Linux"></a>
   </p>
@@ -38,7 +38,7 @@
 
 ## Apresentação
 
-O Sonda permite acompanhar uma sessão de captura desde a escolha da interface até a leitura dos bytes de um pacote. A versão **0.3.1** já oferece captura passiva e um decodificador próprio em C++23. A análise da infraestrutura brasileira e das dependências internacionais é o objetivo de longo prazo do projeto.
+O Sonda permite acompanhar uma sessão de captura desde a escolha da interface até a leitura dos bytes de um pacote. A versão **0.4.0** permite acompanhar tráfego ao vivo ou abrir um PCAP, filtrar registros e examinar fluxos bidirecionais. A análise da infraestrutura brasileira e das dependências internacionais é o objetivo de longo prazo do projeto.
 
 ## Interface da aplicação
 
@@ -65,7 +65,7 @@ O Sonda permite acompanhar uma sessão de captura desde a escolha da interface a
   </tr>
 </table>
 
-*Alguns identificadores de rede e conteúdos de pacotes foram ocultados para preservar a privacidade.*
+*Galeria da versão 0.3.1. Alguns identificadores de rede e conteúdos de pacotes foram ocultados para preservar a privacidade.*
 
 ## Funcionalidades implementadas
 
@@ -73,6 +73,9 @@ O Sonda permite acompanhar uma sessão de captura desde a escolha da interface a
 - **Captura passiva** com controle de sessão e um auxiliar isolado para a abertura da interface.
 - **Monitoramento** de volume, taxas e descartes, com histórico de atividade dos últimos 30 segundos.
 - **Inspeção de pacotes** com tabela, árvore de protocolos e destaque dos bytes selecionados em hexadecimal e ASCII.
+- **Filtros de exibição** por protocolo, endereço, prefixo CIDR, porta, comprimento, pergunta DNS e estado da decodificação.
+- **Conexões observadas** com pesquisa, ordenação e totais por sentido independentes da retenção da tabela.
+- **Arquivos PCAP** com leitura incremental, cancelamento e exportação manual dos registros retidos, visíveis ou selecionados.
 - **Preferências locais** para tema claro ou escuro e interface de rede selecionada.
 
 ## Protocolos suportados
@@ -88,7 +91,7 @@ O inspetor diferencia registros decodificados, parciais, truncados, malformados 
 
 ## Soberania digital brasileira
 
-Para avaliar a autonomia tecnológica brasileira, o projeto pretende identificar quais redes sustentam as comunicações no país, onde a infraestrutura nacional está concentrada e quais serviços dependem de fornecedores internacionais. A versão 0.3.1 permite observar o tráfego e inspecionar os protocolos. A tela de soberania ainda está vazia.
+Para avaliar a autonomia tecnológica brasileira, o projeto pretende identificar quais redes sustentam as comunicações no país, onde a infraestrutura nacional está concentrada e quais serviços dependem de fornecedores internacionais. A versão 0.4.0 permite observar o tráfego e inspecionar os protocolos. A tela de soberania ainda está vazia.
 
 O [modelo de soberania](docs/arquitetura.md#soberania-digital) separa localização estimada do IP, organização titular do recurso, país de registro e controle empresarial verificável. A análise futura deverá indicar a fonte, a data e o grau de confiança de cada informação e preservar os casos desconhecidos.
 
@@ -104,8 +107,12 @@ flowchart TD
     B --> C[Socket Unix local]
     C --> D[Leitor da sessão]
     D -->|Pacotes| E["Decodificador C++23"]
-    E --> F[Fila limitada]
-    F --> G[Tabela e inspetor em Qt 6]
+    K[PCAP local] --> D
+    E --> L[Agregação por fluxo e destino]
+    L --> M[Conexões observadas]
+    L --> F[Fila limitada]
+    F --> G[Retenção, filtros e inspetor em Qt 6]
+    G --> N[Exportação manual PCAP]
     D -->|Estatísticas| H[Painel e gráficos em Qt 6]
     I[Preferências da interface] <--> J[SQLite local]
 ```
@@ -118,7 +125,7 @@ A fila de entrada aceita até 4.096 registros ou 8 MiB. A tabela mantém por pad
 |---|---|
 | [C++23][cpp-url] | Motor de captura, decodificação, concorrência, estruturas e gerenciamento de recursos |
 | [Qt 6][qt-url] | Aplicação desktop, modelos de tabela, gráficos, temas e recursos |
-| [libpcap][pcap-url] | Enumeração de interfaces, captura ao vivo e fonte de leitura offline para testes |
+| [libpcap][pcap-url] | Enumeração de interfaces, captura ao vivo e leitura e gravação de PCAP |
 | [libcap][cap-url] | Verificação e redução de capabilities no Linux |
 | [SQLite][sqlite-url] | Persistência local de configurações |
 | [GCC][gcc-url] e [Clang][clang-url] | Compiladores C++23 e instrumentação com sanitizadores. O alvo opcional de fuzzing usa Clang |
@@ -147,7 +154,7 @@ QT_QPA_PLATFORM=offscreen ./build/release/sonda_benchmark
 
 O primeiro benchmark mede o encaminhamento de rajadas pelo canal local. O segundo mede decodificação, saturação da fila e resposta da interface. Consulte a [configuração de sanitizadores](docs/arquitetura.md#validação-de-desenvolvimento).
 
-A suíte padrão reúne 84 testes e funciona offline com arquivos PCAP sintéticos temporários, um auxiliar de testes separado e o plugin Qt `offscreen`.
+A suíte padrão reúne 103 testes e funciona offline com arquivos PCAP sintéticos temporários, um auxiliar de testes separado e o plugin Qt `offscreen`.
 
 O auxiliar instalado não aceita caminhos de arquivo. O [teste real em loopback](#homologação-em-loopback-autorizado) é opcional e exige autorização.
 
@@ -159,6 +166,7 @@ O auxiliar instalado não aceita caminhos de arquivo. O [teste real em loopback]
 | [src/helper](src/helper) | Executável de captura e redução de privilégios |
 | [src/capture](src/capture) | Descoberta, fontes de pacotes, IPC, sessões e estatísticas |
 | [src/protocols](src/protocols) | Leitura e decodificação dos protocolos |
+| [src/analysis](src/analysis) | Filtros de exibição, fluxos e totais por destino |
 | [src/ui](src/ui) e [resources](resources) | Janelas, modelos, gráficos, temas e ícones |
 | [src/storage](src/storage) | Preferências locais em SQLite |
 | [src/sovereignty](src/sovereignty) | Modelo de dados para as análises futuras |
@@ -212,6 +220,16 @@ Use primeiro o executável do build como usuário comum. Desde a versão 0.3.0, 
 6. Clique em **Interromper**. Os registros retidos ficam disponíveis para inspeção. Se houver dados, use **Limpar sessão** em **Captura** antes de iniciar outra. Fechar a aplicação também encerra a captura.
 
 **Configurações** alterna entre os temas escuro e claro. **Sobre** apresenta o projeto e a licença. A visão geral identifica as versões do sistema e das bibliotecas. A classificação das interfaces usa libpcap e sysfs. A associação a contêineres é uma estimativa sinalizada. Descrições conhecidas aparecem em português e identificadores técnicos são preservados.
+
+### Filtros, conexões e PCAP
+
+Em **Pacotes**, use **Abrir PCAP** para analisar um arquivo local sem ativar o auxiliar. Para interromper a leitura, use **Cancelar**. O que já foi processado continua disponível dentro dos limites de retenção.
+
+Durante ou após a sessão, digite uma expressão como `tcp && ip.addr == 192.168.1.0/24` ou `dns.qname contains "example.org"` e pressione Enter. O menu do botão direito oferece filtros pelos campos da linha. **Limpar** remove o filtro sem apagar a sessão.
+
+Em **Conexões**, selecione um fluxo e clique em **Ver pacotes do fluxo**. Os totais incluem registros já analisados que saíram da tabela. O painel indica a cobertura da inspeção. Um fluxo observado por si só não comprova uma conexão TCP estabelecida.
+
+Depois da parada e da entrega do último lote, use **Exportar PCAP** para escolher os registros. Para selecionar linhas, use Ctrl ou Shift. Confira o total antes de confirmar. Veja o [guia de filtros, fluxos e PCAP](docs/analise.md) para consultar a sintaxe, a classificação de direção e os limites da análise.
 
 ## Instalação e permissões
 
@@ -289,13 +307,15 @@ O teste não gera tráfego. Uma sessão sem pacotes verifica apenas abertura e e
 
 ## Segurança e privacidade
 
-O Sonda funciona localmente, sem cadastro, telemetria, envio automático de dados ou consulta a serviços externos. Os pacotes ficam em memória. O banco SQLite contém somente o tema e o nome da interface escolhida em `$XDG_CONFIG_HOME/sonda/settings.sqlite3`, por padrão `~/.config/sonda/settings.sqlite3`. Se a abertura falhar, as preferências ficam temporárias.
+O Sonda funciona localmente, sem cadastro, telemetria, envio automático de dados ou consulta a serviços externos. Os pacotes ficam em memória, salvo exportação manual. O arquivo exportado contém os bytes capturados sem anonimização. O banco SQLite contém somente o tema e o nome da interface escolhida em `$XDG_CONFIG_HOME/sonda/settings.sqlite3`, por padrão `~/.config/sonda/settings.sqlite3`. Se a abertura falhar, as preferências ficam temporárias.
 
 Capture apenas em interfaces e redes autorizadas. O Sonda não injeta pacotes, descriptografa comunicações ou extrai credenciais. Pacotes e trechos copiados podem conter dados pessoais e informações confidenciais. Revise o conteúdo e as autorizações antes de compartilhá-lo.
 
 ## Limitações atuais
 
-**Limites da captura ao vivo.** Uma sessão por vez, em Ethernet, Wi-Fi em modo normal quando exposto como Ethernet, loopback Linux e Linux SLL/SLL2. Fontes especiais ou enlaces incompatíveis ficam indisponíveis. A detecção final ocorre na ativação. Ainda não há importação ou exportação de PCAP pela interface gráfica.
+**Limites da captura ao vivo.** Uma sessão por vez, em Ethernet, Wi-Fi em modo normal quando exposto como Ethernet, loopback Linux e Linux SLL/SLL2. Fontes especiais ou enlaces incompatíveis ficam indisponíveis. A detecção final ocorre na ativação.
+
+**Arquivos e fluxos.** PCAP clássico em microssegundos, com um enlace por arquivo. PCAPNG e timestamps em nanossegundos ficam fora desta versão. A exportação alcança somente registros retidos. Até 4.096 fluxos simultâneos e 4.096 IPs de destino têm detalhes acompanhados. A direção pode ser indeterminada, sobretudo com VPNs, bridges, contêineres e a interface `any`.
 
 A classificação geográfica, a identificação de sistemas autônomos e a análise de rotas estão planejadas. A captura ao vivo depende das permissões locais e pode sofrer descartes em rajadas que excedam a capacidade do canal ou da fila.
 
@@ -305,8 +325,8 @@ A classificação geográfica, a identificação de sistemas autônomos e a aná
 - [x] Motor de captura, isolamento e auditoria de segurança.
 - [x] Decodificação de protocolos.
 - [x] Otimização do canal IPC.
-- [ ] Filtros de exibição e análise de conexões.
-- [ ] Importação e exportação de arquivos PCAP.
+- [x] Filtros de exibição e análise de fluxos observados.
+- [x] Importação e exportação de arquivos PCAP clássicos.
 - [ ] Identificação geográfica de IPs, ASN e RDAP.
 - [ ] Painel de soberania digital brasileira.
 - [ ] Associação de conexões a processos e auditoria de aplicações.
