@@ -9,7 +9,13 @@ namespace sonda {
 namespace {
 using namespace protocols;
 using Text = std::string_view;
-using Packet = const CapturedPacket&;
+using BinaryAddress = std::array<unsigned char, 16>;
+struct Evaluation {
+    const CapturedPacket& packet;
+    std::optional<BinaryAddress> source, destination;
+};
+using Packet = Evaluation&;
+using Predicate = std::function<bool(Packet)>;
 char lower(char c) {
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
 }
@@ -17,9 +23,9 @@ bool equal(Text a, Text b) {
     return std::ranges::equal(a, b, {}, lower, lower);
 }
 bool has(Packet p, Text name) {
-    return p.decoded() && std::ranges::any_of(p.decoded()->layers, [name](const Layer& l) {
-               return equal(l.name, name);
-           });
+    return p.packet.decoded() &&
+           std::ranges::any_of(p.packet.decoded()->layers,
+                               [name](const Layer& l) { return equal(l.name, name); });
 }
 template <class T> bool compare(T a, Text op, T b) {
     if (op == "==")
@@ -38,18 +44,23 @@ bool sides(Side side, const std::optional<T>& a, const std::optional<T>& b, bool
            Match match) {
     bool left = side != Side::Destination && a.has_value();
     bool right = side != Side::Source && b.has_value();
-    return (left || right) && (((left && match(*a)) || (right && match(*b))) != negative);
+    return (left || right) && (((left && match(*a, Side::Source)) ||
+                                (right && match(*b, Side::Destination))) != negative);
 }
 struct Network {
     int family;
-    std::array<unsigned char, 16> bytes{};
+    BinaryAddress bytes{};
     unsigned bits;
-    bool matches(const Address& a) const {
+    bool matches(const Address& a, std::optional<BinaryAddress>& cache) const {
         if (a.kind != (family == AF_INET ? AddressKind::IPv4 : AddressKind::IPv6))
             return false;
-        std::array<unsigned char, 16> value{};
-        if (inet_pton(family, a.text.c_str(), value.data()) != 1)
-            return false;
+        if (!cache) {
+            BinaryAddress binary{};
+            if (inet_pton(family, a.text.c_str(), binary.data()) != 1)
+                return false;
+            cache = binary;
+        }
+        const auto& value = *cache;
         auto n = bits / 8, r = bits % 8;
         return std::equal(bytes.begin(), bytes.begin() + n, value.begin()) &&
                (!r || ((bytes[n] ^ value[n]) >> (8 - r)) == 0);
@@ -91,7 +102,7 @@ class Compiler {
             fail("Número inválido ou fora do intervalo");
         return value;
     }
-    PacketFilter atom() {
+    Predicate atom() {
         std::string field(word());
         std::ranges::transform(field, field.begin(), lower);
         if (field == "ip")
@@ -127,10 +138,10 @@ class Compiler {
             std::string name(input.substr(pos, end - pos));
             pos = end + 1;
             return [name, op, neg](Packet p) {
-                if (!p.decoded())
+                if (!p.packet.decoded())
                     return false;
                 bool found = false;
-                for (auto& l : p.decoded()->layers)
+                for (auto& l : p.packet.decoded()->layers)
                     if (l.name == "DNS")
                         for (auto& f : l.fields)
                             if (f.name == "Pergunta") {
@@ -153,19 +164,19 @@ class Compiler {
             for (unsigned i = 0; i < values.size(); ++i)
                 if (equal(value, values[i]))
                     return [i, neg](Packet p) {
-                        return p.decoded() &&
-                               ((static_cast<unsigned>(p.decoded()->status) == i) != neg);
+                        return p.packet.decoded() &&
+                               ((static_cast<unsigned>(p.packet.decoded()->status) == i) != neg);
                     };
             fail("Estado de decodificação desconhecido");
         }
         if (field == "frame.len" || field == "frame.caplen" || field == "flow.id") {
             auto n = number(value, field == "flow.id" ? UINT64_MAX : UINT32_MAX);
             return [field, n, op](Packet p) {
-                if (field == "flow.id" && !p.flowId)
+                if (field == "flow.id" && !p.packet.flowId)
                     return false;
-                return compare<std::uint64_t>(field == "flow.id"     ? p.flowId
-                                              : field == "frame.len" ? p.original
-                                                                     : p.bytes.size(),
+                return compare<std::uint64_t>(field == "flow.id"     ? p.packet.flowId
+                                              : field == "frame.len" ? p.packet.original
+                                                                     : p.packet.bytes.size(),
                                               op, n);
             };
         }
@@ -184,16 +195,18 @@ class Compiler {
                         : field == "ip.src" ? Side::Source
                                             : Side::Destination;
             return [net, side, neg](Packet p) {
-                if (!p.decoded())
+                if (!p.packet.decoded())
                     return false;
-                auto& t = p.decoded()->traffic;
+                auto& t = p.packet.decoded()->traffic;
                 if ((side != Side::Destination && t.source &&
                      t.source->kind == AddressKind::Hardware) ||
                     (side != Side::Source && t.destination &&
                      t.destination->kind == AddressKind::Hardware))
                     return false;
-                return sides(side, t.source, t.destination, neg,
-                             [&](const Address& a) { return net.matches(a); });
+                return sides(
+                    side, t.source, t.destination, neg, [&](const Address& a, Side endpoint) {
+                        return net.matches(a, endpoint == Side::Source ? p.source : p.destination);
+                    });
             };
         }
         if (field.starts_with("tcp.") || field.starts_with("udp.")) {
@@ -207,14 +220,15 @@ class Compiler {
             return [side, n, op, neg, proto = field.substr(0, 3)](Packet p) {
                 if (!has(p, proto))
                     return false;
-                auto& t = p.decoded()->traffic;
-                return sides(side, t.sourcePort, t.destinationPort, neg,
-                             [&](auto v) { return compare<std::uint64_t>(v, neg ? "==" : op, n); });
+                auto& t = p.packet.decoded()->traffic;
+                return sides(side, t.sourcePort, t.destinationPort, neg, [&](auto v, Side) {
+                    return compare<std::uint64_t>(v, neg ? "==" : op, n);
+                });
             };
         }
         fail("Campo ou operador desconhecido");
     }
-    PacketFilter unary(unsigned depth) {
+    Predicate unary(unsigned depth) {
         if (depth > 16 || ++nodes > 64)
             fail("Filtro complexo demais");
         if (take("!"))
@@ -226,13 +240,13 @@ class Compiler {
             fail("Falta fechar parênteses");
         return f;
     }
-    PacketFilter conjunction(unsigned depth) {
+    Predicate conjunction(unsigned depth) {
         auto f = unary(depth);
         while (take("&&"))
             f = [a = std::move(f), b = unary(depth)](Packet p) { return a(p) && b(p); };
         return f;
     }
-    PacketFilter expression(unsigned depth) {
+    Predicate expression(unsigned depth) {
         auto f = conjunction(depth);
         while (take("||"))
             f = [a = std::move(f), b = conjunction(depth)](Packet p) { return a(p) || b(p); };
@@ -251,7 +265,11 @@ public:
         space();
         if (pos != input.size())
             fail("Texto inesperado");
-        return f;
+        // Cache conversions only for this evaluation, never across packets or threads.
+        return [predicate = std::move(f)](const CapturedPacket& packet) {
+            Evaluation context{packet, {}, {}};
+            return predicate(context);
+        };
     }
 };
 } // namespace

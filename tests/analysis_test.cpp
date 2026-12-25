@@ -151,3 +151,17 @@ TEST(DisplayFilter, DistinguishesArpAddressesFromAbsentIpFields) {
     EXPECT_FALSE(compileFilter("ip.addr != 10.0.0.1")(sample(samples::ethernet(0x800, {}))));
 }
 } // namespace
+namespace {
+TEST(DisplayFilter, KeepsAddressConversionsSeparateAcrossSidesAndPackets) {
+    const auto filter =
+        compileFilter("(ip.addr == 10.0.0.0/8 && ip.dst == 192.0.2.0/24 && ip.src != 192.0.2.3) || "
+                      "(ip.dst == 2001:db8::/32 && ip.addr == fe80::/10)");
+    auto frame = samples::v4(17, samples::udp());
+    EXPECT_TRUE(filter(sample(frame)));
+    frame[33] = 9;
+    frame[32] = 3;
+    EXPECT_FALSE(filter(sample(frame)));
+    EXPECT_TRUE(filter(sample(samples::v6(17, samples::udp()))));
+    EXPECT_FALSE(filter(sample({})));
+}
+} // namespace
