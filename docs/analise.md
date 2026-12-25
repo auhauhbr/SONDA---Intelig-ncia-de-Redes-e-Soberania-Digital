@@ -26,7 +26,7 @@ O compilador em C++ produz um predicado por expressão. Não executa código do 
 
 Um campo ausente falha inclusive em `!=`. Em campos com vários valores, basta um satisfazer a comparação positiva. Para `!=`, nenhum dos valores presentes pode ser igual. A negação lógica inverte o resultado completo. Por exemplo, UDP sem camada TCP satisfaz `!(tcp.port == 443)`, mas falha em `tcp.port != 443`.
 
-A tabela mantém um índice de posições absolutas dos registros visíveis sobre uma única fila de retenção. Ao aplicar, percorre os registros retidos. A cada lote, remove os índices expirados e avalia somente as novas entradas. A memória adicional do índice é proporcional ao limite de registros, sem nova cópia dos bytes. A contagem de retidos e os indicadores globais não dependem do filtro.
+A tabela mantém um índice de posições absolutas dos registros visíveis sobre uma única fila de retenção. Ao aplicar, percorre os registros retidos. Cada avaliação reaproveita a conversão binária da origem e do destino nas comparações CIDR do mesmo pacote. A cada lote, remove os índices expirados e avalia somente as novas entradas. A memória adicional do índice é proporcional ao limite de registros, sem nova cópia dos bytes. A contagem de retidos e os indicadores globais não dependem do filtro.
 
 ## Conexões observadas
 
@@ -58,6 +58,8 @@ O sentido inicial considera os endereços conhecidos no início da captura. Dois
 Em **Pacotes**, use **Abrir PCAP** após limpar a sessão anterior. O leitor abre um arquivo regular no processo comum, verifica o cabeçalho e usa a libpcap em uma thread com cancelamento. Nenhum caminho passa pelo auxiliar. O avanço usa a posição em bytes. A fila aguarda espaço e o botão **Cancelar** acorda a leitura mesmo em saturação. A tabela continua sujeita aos limites de retenção. O cancelamento ou uma falha preserva os registros já processados. A duração usa os timestamps do arquivo. Taxas ao vivo e descartes do sistema ficam indisponíveis.
 
 Após a parada e a entrega do último lote, **Exportar PCAP** oferece todos os retidos, os visíveis ou a seleção de linhas com Ctrl ou Shift. Confira as quantidades antes de confirmar. O escritor usa referências imutáveis em segundo plano. A limpeza fica bloqueada até o fim. Um arquivo temporário privado no diretório escolhido recebe os registros e substitui o destino por renomeação atômica somente após gravação bem-sucedida. A substituição exige confirmação.
+
+Durante a exportação, **Cancelar** ou fechar a janela solicita a interrupção. O escritor verifica o pedido entre registros e antes de publicar o resultado. Se cancelar a tempo, remove o temporário e preserva o destino anterior. A operação pode ter de aguardar uma escrita ou sincronização de disco já iniciada. Depois da renomeação, o arquivo está salvo e não há reversão automática.
 
 A versão suporta PCAP clássico em microssegundos, um enlace por arquivo e até 65.535 bytes capturados por registro. A exportação aceita Ethernet, SLL, SLL2, RAW, NULL e LOOP com segundos entre zero e 2.147.483.647. Um enlace legível pela libpcap pode não ter decodificação correspondente. NULL com ordem de bytes incompatível, PCAPNG e PCAP em nanossegundos são rejeitados na abertura. Os registros preservam horários, enlace, comprimentos originais e bytes disponíveis. O cabeçalho global é recriado e a sequência é renumerada na reimportação.
 
