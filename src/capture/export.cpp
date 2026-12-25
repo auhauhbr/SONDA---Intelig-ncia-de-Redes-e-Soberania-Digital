@@ -14,8 +14,10 @@ struct Temporary {
     }
 };
 } // namespace
-void exportPcap(const std::string& path, std::span<const CapturedPacket* const> records,
-                bool replace) {
+bool exportPcap(const std::string& path, std::span<const CapturedPacket* const> records,
+                bool replace, const std::stop_token& stop) {
+    if (stop.stop_requested())
+        return false;
     if (records.empty() || !records.front())
         throw std::runtime_error("Nenhum registro para exportar.");
     int link = records.front()->link;
@@ -39,6 +41,8 @@ void exportPcap(const std::string& path, std::span<const CapturedPacket* const> 
     if (!out)
         throw std::runtime_error("Falha ao gravar o cabeçalho PCAP.");
     for (auto* p : records) {
+        if (stop.stop_requested())
+            return false;
         if (!p || p->link != link || p->bytes.size() > maxSnap || p->original < p->bytes.size() ||
             p->timestampUs < 0 || p->timestampUs / 1000000 > INT32_MAX)
             throw std::runtime_error("Registro incompatível com PCAP clássico.");
@@ -49,12 +53,17 @@ void exportPcap(const std::string& path, std::span<const CapturedPacket* const> 
         if (ferror(file))
             throw std::runtime_error("Falha ao gravar os registros.");
     }
+    if (stop.stop_requested())
+        return false;
     if (pcap_dump_flush(out.get()) || fsync(fd))
         throw std::runtime_error("Gravação incompleta. Verifique o espaço disponível.");
     out.reset();
+    if (stop.stop_requested())
+        return false;
     if (renameat2(AT_FDCWD, temp.path.c_str(), AT_FDCWD, path.c_str(),
                   replace ? 0 : RENAME_NOREPLACE))
         throw std::runtime_error("Não foi possível concluir a exportação. Verifique o destino.");
     temp.path.clear();
+    return true;
 }
 } // namespace sonda

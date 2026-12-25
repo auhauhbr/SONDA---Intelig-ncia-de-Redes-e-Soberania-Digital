@@ -116,3 +116,22 @@ TEST_F(FileSession, ReleasesFileDescriptorOnSuccessAndInvalidHeader) {
     EXPECT_EQ(openCount(), baseline);
 }
 } // namespace
+
+namespace {
+TEST_F(FileSession, CancelledExportDoesNotPublishOrReplace) {
+    std::stop_source stop;
+    stop.request_stop();
+    const CapturedPacket* rows[] = {&p};
+    EXPECT_FALSE(exportPcap(path, rows, false, stop.get_token()));
+    EXPECT_TRUE(QDir(dir.path()).isEmpty());
+    write(1);
+    const auto original = p.bytes;
+    p.bytes.clear();
+    EXPECT_FALSE(exportPcap(path, rows, true, stop.get_token()));
+    auto source = PacketSource::offline(path);
+    CapturedPacket saved;
+    ASSERT_EQ(source.next(saved), PacketSource::Result::Packet);
+    EXPECT_EQ(saved.bytes, original);
+    ASSERT_TRUE(exportPcap(path, rows, true));
+}
+} // namespace
