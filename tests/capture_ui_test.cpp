@@ -71,6 +71,13 @@ TEST(PacketTable, ReconcilesChannelAndQueueLossesWithRetention) {
         ASSERT_LE(static_cast<std::size_t>(model.rowCount()), config.records);
     }
     const auto rows = static_cast<std::uint64_t>(model.rowCount());
+    const auto flows = session.flows();
+    EXPECT_EQ(flows.stats.processed.packets,
+              snap.stats.totals.packets - snap.stats.totals.transportDrops);
+    EXPECT_EQ(flows.stats.grouped.packets, snap.stats.queueDrops + model.evicted() + rows);
+    EXPECT_EQ(flows.stats.processed.bytes, 1500 * flows.stats.processed.packets);
+    ASSERT_EQ(flows.rows.size(), 1U);
+    EXPECT_EQ(flows.rows.front().forward.bytes, flows.stats.processed.bytes);
     EXPECT_GT(rows, 0U);
     EXPECT_EQ(snap.stats.queuedRecords, model.evicted() + rows);
     EXPECT_EQ(snap.stats.totals.packets,

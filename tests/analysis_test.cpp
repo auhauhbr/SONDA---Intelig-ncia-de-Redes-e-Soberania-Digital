@@ -165,3 +165,51 @@ TEST(DisplayFilter, KeepsAddressConversionsSeparateAcrossSidesAndPackets) {
     EXPECT_FALSE(filter(sample({})));
 }
 } // namespace
+namespace {
+TEST(Flows, PreservesBidirectionalAndDestinationVolumesAtCapacity) {
+    FlowTable table;
+    table.reset({"10.0.1.2"});
+    constexpr unsigned peers = 4095;
+    constexpr unsigned rounds = 16;
+    for (unsigned i = 1; i <= peers; ++i) {
+        auto frame = samples::v4(17, samples::udp());
+        samples::set16(frame, 32, i);
+        auto out = sample(frame);
+        std::swap_ranges(frame.begin() + 26, frame.begin() + 30, frame.begin() + 30);
+        std::swap_ranges(frame.begin() + 34, frame.begin() + 36, frame.begin() + 36);
+        auto in = sample(frame);
+        in.original = 100;
+        for (unsigned n = 0; n < rounds; ++n) {
+            table.observe(i % 2 ? in : out);
+            table.observe(i % 2 ? out : in);
+        }
+    }
+    auto data = table.snapshot();
+    ASSERT_EQ(data.rows.size(), peers);
+    for (const auto& row : data.rows) {
+        bool incoming = row.id % 2;
+        EXPECT_EQ(row.initial, incoming ? Direction::Incoming : Direction::Outgoing);
+        EXPECT_EQ(row.forward.packets, rounds);
+        EXPECT_EQ(row.reverse.packets, rounds);
+        EXPECT_EQ(row.forward.bytes, rounds * (incoming ? 100u : 42u));
+        EXPECT_EQ(row.reverse.bytes, rounds * (incoming ? 42u : 100u));
+    }
+    EXPECT_EQ(table.destinations().size(), 4096U);
+    EXPECT_EQ(table.destinations().at("10.0.1.2").bytes, 100U * peers * rounds);
+    EXPECT_EQ(table.destinations().at("192.0.0.1").bytes, 42U * rounds);
+    EXPECT_FALSE(data.stats.limited);
+    for (unsigned i = peers + 1; i <= peers + 2; ++i) {
+        auto frame = samples::v4(17, samples::udp());
+        samples::set16(frame, 32, i);
+        auto packet = sample(frame);
+        table.observe(packet);
+    }
+    data = table.snapshot();
+    EXPECT_EQ(data.stats.evicted, 1U);
+    EXPECT_TRUE(data.stats.limited);
+    EXPECT_EQ(data.stats.processed.packets, 2U * peers * rounds + 2);
+    EXPECT_EQ(data.stats.grouped.bytes, 142U * peers * rounds + 84);
+    EXPECT_EQ(table.destinations().at("192.0.0.1").packets, rounds);
+    EXPECT_LE(data.stats.estimatedBytes, 5 * MiB);
+}
+} // namespace
