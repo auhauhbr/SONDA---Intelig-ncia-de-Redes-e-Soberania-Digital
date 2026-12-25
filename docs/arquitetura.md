@@ -163,6 +163,8 @@ find src tests benchmarks \( -name '*.h' -o -name '*.cpp' \) -print0 | xargs -0 
 find src tests benchmarks -name '*.cpp' ! -name fuzz_decoder.cpp -print0 | xargs -0 -n1 clang-tidy -p build/sanitize --warnings-as-errors='*'
 ```
 
+No build TSan, somente os testes gráficos do CTest recebem `QT_NO_GUI_THREADPOOL=1`. Com Qt 6.12.1 do sistema sem instrumentação, o redimensionamento paralelo de ícones gerou alertas de memória e de thread, reproduzidos também em um programa independente que executa `QIcon::pixmap(34, 34)` sobre o PNG. A variável mantém esse trabalho gráfico em modo sequencial. Não há supressão de relatórios. Leitura, captura e exportação continuam concorrentes. Essa validação não cobre o paralelismo interno do Qt. Para comparar com o comportamento padrão, execute `env -u QT_NO_GUI_THREADPOOL build/tsan/sonda_window_tests --gtest_filter=Window.UsesOfficialIconInWindowAndToolbar` diretamente. O executável da aplicação não recebe essa alteração.
+
 Para analisar o alvo de fuzzing, configure o [build instrumentado](protocolos.md#fuzzing-reproduzível) e execute `clang-tidy -p build/fuzz tests/fuzz_decoder.cpp` na raiz.
 
 A validação de loopback é opcional e separada da suíte offline. Consulte o [README](../README.md#desempenho-e-testes) e as [medições de desempenho](desempenho.md).

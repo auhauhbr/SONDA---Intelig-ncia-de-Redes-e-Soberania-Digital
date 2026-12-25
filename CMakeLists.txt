@@ -138,7 +138,12 @@ if(BUILD_TESTING)
         add_dependencies(${target} sonda_fixture)
     endforeach()
     gtest_discover_tests(sonda_capture_tests)
-    gtest_discover_tests(sonda_window_tests)
+    if(SONDA_TSAN)
+        # Keep Qt image scaling on the GUI thread. Sonda workers remain concurrent.
+        gtest_discover_tests(sonda_window_tests PROPERTIES ENVIRONMENT "QT_NO_GUI_THREADPOOL=1")
+    else()
+        gtest_discover_tests(sonda_window_tests)
+    endif()
 
     add_test(NAME Installation.ResolvesOnlyConfiguredHelper
         COMMAND ${CMAKE_COMMAND} "-DGUI=$<TARGET_FILE:sonda>"
