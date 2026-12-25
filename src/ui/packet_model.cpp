@@ -157,15 +157,16 @@ void PacketModel::append(std::deque<CapturedPacket> batch, const CaptureConfigur
     std::size_t added = 0;
     for (const auto& packet : batch)
         added += packet.cost();
+    // Discard the oldest entries first, even when the new batch alone is too large.
+    std::size_t count = 0, freed = 0;
+    while (count < entries.size() && (entries.size() - count + batch.size() > config.records ||
+                                      used - freed + added > config.memory))
+        freed += entries[count++].cost();
     while (!batch.empty() && (batch.size() > config.records || added > config.memory)) {
         added -= batch.front().cost();
         batch.pop_front();
         ++removed;
     }
-    std::size_t count = 0, freed = 0;
-    while (count < entries.size() && (entries.size() - count + batch.size() > config.records ||
-                                      used - freed + added > config.memory))
-        freed += entries[count++].cost();
     if (count) {
         const auto hidden =
             std::lower_bound(visible.begin(), visible.end(), base + count) - visible.begin();

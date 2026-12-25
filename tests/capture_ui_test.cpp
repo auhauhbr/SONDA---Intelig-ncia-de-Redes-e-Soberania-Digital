@@ -395,3 +395,27 @@ TEST(LiveDisplay, FiltersWhileRecordsArriveAndKeepsLastValidFilter) {
     button("stop")->click();
 }
 } // namespace
+
+namespace {
+TEST(PacketTable, RetainsContiguousSuffixWhenNewBatchExceedsBudget) {
+    PacketModel model;
+    CaptureConfiguration config{"lo"};
+    config.memory = MiB;
+    CapturedPacket old;
+    old.sequence = 1;
+    model.append({old}, config);
+    std::deque<CapturedPacket> batch(18);
+    unsigned index = 2;
+    for (auto& p : batch) {
+        p.bytes.resize(60000);
+        p.sequence = index++;
+    }
+    model.append(std::move(batch), config);
+    ASSERT_EQ(model.retained(), 17);
+    EXPECT_EQ(model.evicted(), 2U);
+    EXPECT_EQ(model.at(0).sequence, 3U);
+    EXPECT_EQ(model.at(16).sequence, 19U);
+    EXPECT_LE(model.memory(), config.memory);
+}
+
+} // namespace
