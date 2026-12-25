@@ -126,3 +126,13 @@ Três repetições por versão no mesmo ambiente de desenvolvimento (CachyOS, In
 | Parada ociosa (ms) | 23 | 22 |
 
 No ensaio de IPC, o consumidor só drena a fila ao final de cada sessão. Com a fila saturada, mais entregas pelo canal aumentaram também as recusas da fila. A análise de fluxos precede essa recusa. O limite de 8 MiB comportou ligeiramente menos registros na versão nova. A tabela do ensaio gráfico reteve 10.000 registros em cada execução. A parada sob carga variou de 31 a 104 ms na base e de 70 a 107 ms na versão nova. O escalonamento e a carga concorrente influenciam os resultados. Estes ensaios não medem o pior caso de cardinalidade dos fluxos ou de complexidade dos filtros.
+
+## Homologação da versão 0.4.1
+
+Ensaio local em Release, com Qt 6.12.1 em modo `offscreen`, Linux 7.3.9-1-cachyos e Intel Core i5-13420H. Um PCAP sintético continha 200.000 quadros Ethernet de 1.024 bytes, IPv4 e UDP, alternando 4.096 pares de destino e porta. A tela Conexões permaneceu aberta durante a leitura. Os limites configurados foram 100.000 registros e 128 MiB.
+
+A importação até a liberação da exportação levou 3,97 s. O maior intervalo entre eventos de um temporizador de 10 ms durante essa observação foi 71 ms. O pico de RSS do processo de ensaio, incluindo Qt e a preparação das amostras, foi 210.048 KiB. A tabela reteve 35.320 registros (134.216.000 bytes estimados) e removeu 164.680. A análise preservou os 200.000 registros e 204.800.000 bytes originais nos 4.096 fluxos.
+
+Para medir a filtragem, o ensaio combinou 35 condições `ip.addr == 172.16.N.0/24` com `||`, variando N de 0 a 34. Nenhum endereço pertencia a esses prefixos, o que exigiu avaliar todas as condições. Em três aplicações sobre os mesmos 35.320 registros, intercaladas com filtros simples, a mediana caiu de 107,3 ms para 39,5 ms após reaproveitar as conversões de IP dentro de cada avaliação. A medição vai do clique em **Aplicar** até o retorno do manipulador, sem incluir a repintura. A varredura inicial ainda é síncrona.
+
+Em novas leituras, o cancelamento até a liberação da exportação levou 42 ms e o fechamento da janela durante a importação levou 78 ms. Cancelar uma exportação levou 48 ms até a confirmação, sem publicar arquivo. Em ensaio separado de substituição com 50.000 quadros de entrada, fechar a janela durante a escrita levou 135 ms e preservou o destino original. Esses tempos incluem a atualização periódica da janela. São observações pontuais com armazenamento local, sujeitas à carga do sistema e à latência do disco.
