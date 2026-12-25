@@ -419,3 +419,32 @@ TEST(PacketTable, RetainsContiguousSuffixWhenNewBatchExceedsBudget) {
 }
 
 } // namespace
+namespace {
+TEST_F(DesktopSession, RecoversFromInvalidFilterAndClearsBoundedHistory) {
+    button("packets")->click();
+    auto* field = window.findChild<QComboBox*>("displayFilter");
+    auto apply = [&](const QString& expression) {
+        field->setEditText(expression);
+        button("applyFilter")->click();
+    };
+    for (int i = 0; i < 16; ++i)
+        apply(QString("frame.len > %1").arg(i));
+    ASSERT_EQ(field->count(), 12);
+    EXPECT_EQ(field->itemText(11), "frame.len > 4");
+    apply("ip.src ==");
+    EXPECT_EQ(field->count(), 12);
+    apply("frame.len > 5");
+    EXPECT_EQ(field->currentText(), "frame.len > 5");
+    EXPECT_EQ(field->itemText(0), "frame.len > 5");
+    EXPECT_EQ(field->count(), 12);
+    selector->setCurrentIndex(0);
+    button("start")->click();
+    ASSERT_TRUE(waitFor("Limpar sessão"));
+    apply("udp");
+    EXPECT_TRUE(window.findChild<QLabel*>("filterStatus")->text().contains("válido · aplicado"));
+    button("clearSession")->click();
+    EXPECT_TRUE(field->currentText().isEmpty());
+    EXPECT_EQ(field->count(), 0);
+    EXPECT_TRUE(button("start")->isEnabled());
+}
+} // namespace
