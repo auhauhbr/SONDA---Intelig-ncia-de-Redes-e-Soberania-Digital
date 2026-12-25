@@ -8,7 +8,7 @@
   O Sonda é um projeto de código aberto com processamento local e interface em português brasileiro.</p>
   <p>
     <img src="https://img.shields.io/badge/status-desenvolvimento%20ativo-E6A23C?style=flat-square" alt="Desenvolvimento ativo">
-    <img src="https://img.shields.io/badge/vers%C3%A3o-0.4.0-198765?style=flat-square" alt="Versão 0.4.0">
+    <img src="https://img.shields.io/badge/vers%C3%A3o-0.4.1-198765?style=flat-square" alt="Versão 0.4.1">
     <img src="https://img.shields.io/badge/licen%C3%A7a-GPLv3-3DA639?style=flat-square&logo=gnu&logoColor=white" alt="GPLv3">
     <a href="https://www.kernel.org/"><img src="https://img.shields.io/badge/Linux-desktop-FCC624?style=flat-square&logo=linux&logoColor=111827" alt="Linux"></a>
   </p>
@@ -38,7 +38,7 @@
 
 ## Apresentação
 
-O Sonda permite acompanhar uma sessão de captura desde a escolha da interface até a leitura dos bytes de um pacote. A versão **0.4.0** permite acompanhar tráfego ao vivo ou abrir um PCAP, filtrar registros e examinar fluxos bidirecionais. A análise da infraestrutura brasileira e das dependências internacionais é o objetivo de longo prazo do projeto.
+O Sonda permite acompanhar uma sessão de captura desde a escolha da interface até a leitura dos bytes de um pacote. A versão **0.4.1** permite acompanhar tráfego ao vivo ou abrir um PCAP, filtrar registros e examinar fluxos bidirecionais. A análise da infraestrutura brasileira e das dependências internacionais é o objetivo de longo prazo do projeto.
 
 ## Interface da aplicação
 
@@ -91,7 +91,7 @@ O inspetor diferencia registros decodificados, parciais, truncados, malformados 
 
 ## Soberania digital brasileira
 
-Para avaliar a autonomia tecnológica brasileira, o projeto pretende identificar quais redes sustentam as comunicações no país, onde a infraestrutura nacional está concentrada e quais serviços dependem de fornecedores internacionais. A versão 0.4.0 permite observar o tráfego e inspecionar os protocolos. A tela de soberania ainda está vazia.
+Para avaliar a autonomia tecnológica brasileira, o projeto pretende identificar quais redes sustentam as comunicações no país, onde a infraestrutura nacional está concentrada e quais serviços dependem de fornecedores internacionais. A versão 0.4.1 permite observar o tráfego e inspecionar os protocolos. A tela de soberania ainda está vazia.
 
 O [modelo de soberania](docs/arquitetura.md#soberania-digital) separa localização estimada do IP, organização titular do recurso, país de registro e controle empresarial verificável. A análise futura deverá indicar a fonte, a data e o grau de confiança de cada informação e preservar os casos desconhecidos.
 
@@ -154,7 +154,7 @@ QT_QPA_PLATFORM=offscreen ./build/release/sonda_benchmark
 
 O primeiro benchmark mede o encaminhamento de rajadas pelo canal local. O segundo mede decodificação, saturação da fila e resposta da interface. Consulte a [configuração de sanitizadores](docs/arquitetura.md#validação-de-desenvolvimento).
 
-A suíte padrão reúne 103 testes e funciona offline com arquivos PCAP sintéticos temporários, um auxiliar de testes separado e o plugin Qt `offscreen`.
+A suíte padrão reúne 110 testes e funciona offline com arquivos PCAP sintéticos temporários, um auxiliar de testes separado e o plugin Qt `offscreen`.
 
 O auxiliar instalado não aceita caminhos de arquivo. O [teste real em loopback](#homologação-em-loopback-autorizado) é opcional e exige autorização.
 
@@ -229,7 +229,7 @@ Durante ou após a sessão, digite uma expressão como `tcp && ip.addr == 192.16
 
 Em **Conexões**, selecione um fluxo e clique em **Ver pacotes do fluxo**. Os totais incluem registros já analisados que saíram da tabela. O painel indica a cobertura da inspeção. Um fluxo observado por si só não comprova uma conexão TCP estabelecida.
 
-Depois da parada e da entrega do último lote, use **Exportar PCAP** para escolher os registros. Para selecionar linhas, use Ctrl ou Shift. Confira o total antes de confirmar. Veja o [guia de filtros, fluxos e PCAP](docs/analise.md) para consultar a sintaxe, a classificação de direção e os limites da análise.
+Depois da parada e da entrega do último lote, use **Exportar PCAP** para escolher os registros. Para selecionar linhas, use Ctrl ou Shift. Confira o total antes de confirmar. Durante a gravação, **Cancelar** solicita a interrupção antes da publicação do arquivo. Veja o [guia de filtros, fluxos e PCAP](docs/analise.md) para consultar a sintaxe, a classificação de direção e os limites da análise.
 
 ## Instalação e permissões
 
