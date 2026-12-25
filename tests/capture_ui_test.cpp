@@ -455,3 +455,74 @@ TEST_F(DesktopSession, RecoversFromInvalidFilterAndClearsBoundedHistory) {
     EXPECT_TRUE(button("start")->isEnabled());
 }
 } // namespace
+
+namespace {
+TEST_F(DesktopSession, CancelsImportRestartsAndClosesDuringReading) {
+    QTemporaryDir dir;
+    const auto path = dir.filePath("queue.pcap");
+    CapturedPacket packet;
+    packet.link = 1;
+    packet.bytes = samples::v4(17, samples::udp());
+    packet.original = static_cast<std::uint32_t>(packet.bytes.size());
+    const std::vector<const CapturedPacket*> rows(20000, &packet);
+    ASSERT_TRUE(exportPcap(path.toStdString(), rows));
+    button("packets")->click();
+    ASSERT_TRUE(window.openPcap(path));
+    auto* table = window.findChild<QTableView*>("packetTable");
+    QElapsedTimer timer;
+    timer.start();
+    while (!table->model()->rowCount() && timer.elapsed() < 4000) {
+        QApplication::processEvents();
+        QThread::msleep(5);
+    }
+    ASSERT_GT(table->model()->rowCount(), 0);
+    ASSERT_EQ(button("stop")->text(), "Cancelar");
+    button("stop")->click();
+    ASSERT_TRUE(waitFor("Importação cancelada"));
+    button("clearSession")->click();
+    EXPECT_EQ(table->model()->rowCount(), 0);
+    ASSERT_TRUE(window.openPcap(path));
+    window.close();
+    timer.restart();
+    while (window.isVisible() && timer.elapsed() < 4000) {
+        QApplication::processEvents();
+        QThread::msleep(5);
+    }
+    EXPECT_FALSE(window.isVisible());
+}
+TEST(PacketFilter, ReimportsVisibleAndSelectedPacketsInCaptureOrder) {
+    QTemporaryDir dir;
+    PacketModel model;
+    std::deque<CapturedPacket> rows;
+    for (unsigned n = 1; n <= 6; ++n) {
+        auto& p = rows.emplace_back();
+        p.link = 1;
+        p.sequence = n;
+        p.timestampUs = 1700000000000000LL + n;
+        p.original = 128 + n;
+        p.bytes =
+            n % 2 ? samples::v4(17, samples::udp({}, 2000 + n)) : samples::v4(6, samples::tcp());
+        p.interpret();
+    }
+    model.append(rows, {"lo"});
+    model.apply("udp");
+    ASSERT_EQ(model.rowCount(), 3);
+    for (auto scope : {ExportScope::Visible, ExportScope::Selected}) {
+        auto selection = model.subset(scope, {model.index(2, 0), model.index(0, 0)});
+        auto path = dir.filePath(scope == ExportScope::Visible ? "visible.pcap" : "selected.pcap")
+                        .toStdString();
+        ASSERT_TRUE(exportPcap(path, selection));
+        auto src = PacketSource::offline(path);
+        CapturedPacket p;
+        for (unsigned i : {0u, 2u, 4u}) {
+            if (i == 2 && scope == ExportScope::Selected)
+                continue;
+            ASSERT_EQ(src.next(p), PacketSource::Result::Packet);
+            EXPECT_EQ(p.timestampUs, rows[i].timestampUs);
+            EXPECT_EQ(p.original, rows[i].original);
+            EXPECT_EQ(p.bytes, rows[i].bytes);
+        }
+        EXPECT_EQ(src.next(p), PacketSource::Result::End);
+    }
+}
+} // namespace
