@@ -186,7 +186,7 @@ MainWindow::MainWindow(Settings initial, WindowServices dependencies)
             openPcap(path);
     });
     connect(capturePage->clearButton, &QPushButton::clicked, this, [this] {
-        if (session.clear()) {
+        if (!writer.valid() && session.clear()) {
             packets->clear();
             updateCapture();
         }
@@ -231,7 +231,10 @@ QWidget* MainWindow::toolbar() {
     stopButton->setAccessibleDescription("Encerra a sessão atual");
     connect(startButton, &QPushButton::clicked, this, &MainWindow::startCapture);
     connect(stopButton, &QPushButton::clicked, this, [this] {
-        session.stop();
+        if (writer.valid())
+            exportStop.request_stop();
+        else
+            session.stop();
         updateCapture();
     });
     row->addWidget(startButton);
@@ -518,8 +521,11 @@ void MainWindow::savePackets(ExportScope scope) {
     // Only a drained terminal session can be exported. Prevent clearing the
     // records while the background writer holds references to them.
     try {
+        exportStop = std::stop_source{};
         writer = std::async(std::launch::async, [path = path.toStdString(), rows = std::move(rows),
-                                                 replace] { exportPcap(path, rows, replace); });
+                                                 replace, stop = exportStop.get_token()] {
+            return exportPcap(path, rows, replace, stop);
+        });
         timer->start(100);
         updateCapture();
     } catch (const std::exception&) {
@@ -559,13 +565,18 @@ void MainWindow::updateCapture() {
     refreshButton->setEnabled(!busy);
     startButton->setEnabled(!services.helperPath.empty() && !busy && selected && supported &&
                             !held);
-    stopButton->setEnabled(state == CaptureState::Starting || state == CaptureState::Running);
+    const bool saving = writer.valid();
+    stopButton->setEnabled(saving
+                               ? !exportStop.stop_requested()
+                               : state == CaptureState::Starting || state == CaptureState::Running);
+    stopButton->setAccessibleDescription(saving ? "Cancela a exportação PCAP"
+                                                : "Encerra a sessão atual");
     openButton->setEnabled(!busy && !held);
     saveButton->setEnabled(!busy && !snapshot.stats.queuedRecords && packets->retained() &&
                            !writer.valid());
     saveButton->setToolTip(
         "Interrompa a sessão e aguarde a exibição dos últimos registros antes de exportar.");
-    stopButton->setText(snapshot.offline && busy ? "Cancelar" : "Interromper");
+    stopButton->setText((snapshot.offline && busy) || saving ? "Cancelar" : "Interromper");
     const auto mode = state == CaptureState::Running ? "running"
                       : state == CaptureState::Error ? "error"
                                                      : "idle";
@@ -594,7 +605,7 @@ void MainWindow::updateCapture() {
     if (!snapshot.offline && selector->currentText() == "any")
         notices << "A interface any reúne várias interfaces e pode registrar o mesmo tráfego mais "
                    "de uma vez.";
-    if (!busy && held)
+    if (!busy && held && !saving)
         notices << "Para abrir outro arquivo ou capturar, use Limpar sessão na seção Captura.";
     captureNotice->setText(notices.join("  "));
     captureNotice->setVisible(!notices.isEmpty());
@@ -602,15 +613,18 @@ void MainWindow::updateCapture() {
     capturePage->display(snapshot, *packets, selector->currentText());
     if (writer.valid()) {
         capturePage->clearButton->setEnabled(false);
-        stateLabel->setText("Exportando PCAP");
+        stateLabel->setText(exportStop.stop_requested() ? "Cancelando exportação"
+                                                        : "Exportando PCAP");
         if (writer.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             return;
         try {
-            writer.get();
+            const bool saved = writer.get();
             if (!closing)
-                QMessageBox::information(this, "Exportar PCAP", "Arquivo salvo.");
+                QMessageBox::information(this, "Exportar PCAP",
+                                         saved ? "Arquivo salvo." : "Exportação cancelada.");
         } catch (const std::exception& error) {
-            QMessageBox::warning(this, "Falha na exportação", QString::fromUtf8(error.what()));
+            if (!closing)
+                QMessageBox::warning(this, "Falha na exportação", QString::fromUtf8(error.what()));
         }
         updateCapture();
         return;
@@ -625,6 +639,7 @@ void MainWindow::updateCapture() {
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (writer.valid() || active(session.snapshot().state)) {
         closing = true;
+        exportStop.request_stop();
         session.stop();
         timer->start();
         event->ignore();

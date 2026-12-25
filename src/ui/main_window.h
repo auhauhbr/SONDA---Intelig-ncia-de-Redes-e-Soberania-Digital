@@ -63,7 +63,8 @@ private:
     QPushButton *openButton, *saveButton, *startButton, *stopButton, *refreshButton;
     QLabel *stateLabel, *captureNotice;
     QTimer* timer;
-    std::future<void> writer;
+    std::stop_source exportStop{std::nostopstate};
+    std::future<bool> writer;
     bool closing = false;
 };
 } // namespace sonda
